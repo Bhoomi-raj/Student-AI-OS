@@ -1,0 +1,123 @@
+
+.resume-document {
+  background: #ffffff;
+  color: #111827;
+  font-family: Arial, Helvetica, sans-serif;
+  font-size: 11px;
+  line-height: 1.5;
+  padding: 28px;
+  width: 100%;
+  max-width: 794px;
+  margin: 0 auto;
+  overflow-wrap: anywhere;
+}
+
+.resume-header {
+  text-align: center;
+  margin-bottom: 18px;
+}
+
+.resume-header h1 {
+  font-family: Arial, Helvetica, sans-serif;
+  font-size: 25px;
+  font-weight: 700;
+  color: #111827;
+  margin: 0;
+}
+
+.resume-role {
+  font-size: 12px;
+  margin-top: 4px;
+}
+
+.resume-contacts {
+  font-size: 10px;
+  margin-top: 6px;
+}
+
+.resume-section {
+  margin-top: 15px;
+}
+
+.resume-section h2 {
+  font-family: Arial, Helvetica, sans-serif;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  border-bottom: 1px solid #64748b;
+  padding-bottom: 3px;
+  margin-bottom: 7px;
+  color: #111827;
+}
+
+.resume-entry {
+  margin-bottom: 9px;
+}
+
+.resume-entry-heading {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+
+.resume-subtitle {
+  font-style: italic;
+  color: #374151;
+}
+
+.resume-description {
+  white-space: pre-wrap;
+  margin-top: 3px;
+}
+
+@page {
+  size: A4;
+  margin: 12mm;
+}
+
+@media print {
+  body:has(#printable-resume) {
+    background: white !important;
+  }
+
+  body:has(#printable-resume) * {
+    visibility: hidden;
+  }
+
+  body #printable-resume,
+  body #printable-resume * {
+    visibility: visible;
+  }
+
+  body:has(#printable-resume) dialog {
+    position: static !important;
+    overflow: visible !important;
+    max-height: none !important;
+    max-width: none !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    box-shadow: none !important;
+  }
+
+  #printable-resume {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    max-width: none;
+    padding: 0;
+    margin: 0;
+    box-shadow: none;
+    font-size: 10.5pt;
+  }
+
+  .resume-entry {
+    break-inside: avoid;
+  }
+
+  .resume-section h2 {
+    break-after: avoid;
+  }
+}

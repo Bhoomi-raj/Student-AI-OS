@@ -1,0 +1,5065 @@
+﻿========== src/services/productivityService.js ==========
+// Temporary hybrid service.
+// Modules will move to the real API incrementally.
+
+import * as mockService from "./productivityMockService";
+import * as apiService from "./productivityApiService";
+
+
+// ==========================================
+// PRODUCTIVITY OVERVIEW
+// ==========================================
+
+export async function getProductivityData() {
+  const [mockData, apiData] = await Promise.all([
+    mockService.getProductivityData(),
+    apiService.getProductivityData(),
+  ]);
+
+  return {
+    ...mockData,
+
+    // Real backend tasks
+    tasks: apiData.tasks,
+
+    // Backend analytics (not yet used by the UI)
+    analytics: apiData.analytics,
+  };
+}
+
+
+// ==========================================
+// REAL TASK APIs
+// ==========================================
+
+export {
+  getTasks,
+  getTask,
+  createTask,
+  updateTask,
+  deleteTask,
+  updateProductivityTaskStatus,
+  getProductivityAnalytics,
+  getProductivityInsights,
+} from "./productivityApiService";
+
+
+// ==========================================
+// TEMPORARY MOCK SERVICES
+// ==========================================
+
+export {
+  // Study Sessions
+  getStudySessions,
+  createStudySession,
+  updateStudySession,
+  deleteStudySession,
+
+  // Focus Timer
+  createFocusSession,
+
+  // Study Targets
+  updateStudyTargets,
+
+  // Goals
+  getGoals,
+  createGoal,
+  updateGoal,
+  updateGoalProgress,
+  deleteGoal,
+
+  // Reminders
+  getReminders,
+  createReminder,
+  updateReminder,
+  deleteReminder,
+  updateReminderStatus,
+  snoozeReminder,
+
+  // Study Planner
+  getStudyPlans,
+  createStudyPlan,
+  updateStudyPlanBlock,
+  deleteStudyPlan,
+} from "./productivityMockService";
+
+========== src/services/productivityApiService.js ==========
+import apiClient, { getApiError } from "./apiClient";
+
+import {
+  mapTask,
+  mapTaskPayload,
+  mapProductivityOverview,
+} from "../utils/productivityMappers";
+
+const BASE_URL = "/api/v1";
+
+
+// ==========================================
+// COMMON API REQUEST HANDLER
+// ==========================================
+
+async function request(method, path, data, params) {
+  try {
+    const response = await apiClient({
+      method,
+      url: `${BASE_URL}${path}`,
+      data,
+      params,
+    });
+
+    return response.data;
+
+  } catch (error) {
+    console.error("PRODUCTIVITY API ERROR", {
+      method,
+      path,
+      status: error.response?.status,
+      detail: error.response?.data?.detail,
+    });
+
+    throw new Error(getApiError(error));
+  }
+}
+
+
+// ==========================================
+// PRODUCTIVITY OVERVIEW
+// ==========================================
+
+export async function getProductivityData() {
+  const data = await request(
+    "GET",
+    "/productivity/overview"
+  );
+
+  return mapProductivityOverview(data);
+}
+
+
+// ==========================================
+// PRODUCTIVITY ANALYTICS
+// ==========================================
+
+export async function getProductivityAnalytics() {
+  return request(
+    "GET",
+    "/productivity/analytics"
+  );
+}
+
+
+// ==========================================
+// PRODUCTIVITY INSIGHTS
+// ==========================================
+
+export async function getProductivityInsights() {
+  return request(
+    "GET",
+    "/productivity/insights"
+  );
+}
+
+
+// ==========================================
+// GET ALL TASKS
+// ==========================================
+
+export async function getTasks() {
+  const data = await request(
+    "GET",
+    "/tasks"
+  );
+
+  return data.map(mapTask);
+}
+
+
+// ==========================================
+// GET SINGLE TASK
+// ==========================================
+
+export async function getTask(taskId) {
+  const data = await request(
+    "GET",
+    `/tasks/${taskId}`
+  );
+
+  return mapTask(data);
+}
+
+
+// ==========================================
+// CREATE TASK
+// ==========================================
+
+export async function createTask(payload) {
+  const data = await request(
+    "POST",
+    "/tasks",
+    mapTaskPayload(payload)
+  );
+
+  return mapTask(data);
+}
+
+
+// ==========================================
+// UPDATE TASK
+// ==========================================
+
+export async function updateTask(taskId, payload) {
+  const data = await request(
+    "PATCH",
+    `/tasks/${taskId}`,
+    mapTaskPayload(payload)
+  );
+
+  return mapTask(data);
+}
+
+
+// ==========================================
+// UPDATE TASK STATUS
+// ==========================================
+
+export async function updateProductivityTaskStatus(
+  taskId,
+  status
+) {
+  const data = await request(
+    "PATCH",
+    `/tasks/${taskId}/status`,
+    { status }
+  );
+
+  return mapTask(data);
+}
+
+
+// ==========================================
+// DELETE TASK
+// ==========================================
+
+export async function deleteTask(taskId) {
+  await request(
+    "DELETE",
+    `/tasks/${taskId}`
+  );
+
+  return { success: true };
+}
+
+========== src/services/productivityMockService.js ==========
+import {
+  reminderCategories,
+  reminderPriorities,
+  snoozeOptions,
+} from "../constants/reminderOptions";
+
+import {
+  isValidReminderTime,
+  getLocalTime,
+  getReminderDateTime,
+} from "../utils/reminderUtils";
+
+import {
+  goalCategories,
+  goalPeriods,
+} from "../constants/goalOptions";
+
+import {
+  getGoalStatus,
+} from "../utils/goalUtils";
+import {
+  sessionCategories,
+} from "../constants/sessionOptions";
+import {
+  productivityData,
+} from "../data/mock/productivity";
+
+import {
+  taskCategories,
+  taskPriorities,
+  taskStatuses,
+} from "../constants/taskOptions";
+
+import {
+  getLocalDate,
+  isValidDate,
+} from "../utils/attendanceUtils";
+
+let mockDatabase = structuredClone(productivityData);
+mockDatabase.goals ??= [];
+mockDatabase.studyPlans ??= [];
+
+let nextStudyPlanId =
+  Math.max(
+    0,
+    ...mockDatabase.studyPlans.map(
+      (plan) => plan.id
+    )
+  ) + 1;
+let nextGoalId =
+  Math.max(
+    0,
+    ...mockDatabase.goals.map((goal) => goal.id)
+  ) + 1;
+
+let nextTaskId =
+  Math.max(
+    0,
+    ...mockDatabase.tasks.map((task) => task.id)
+  ) + 1;
+
+function delay(ms = 300) {
+  return new Promise(
+    (resolve) => setTimeout(resolve, ms)
+  );
+}
+let nextStudySessionId =
+  Math.max(
+    0,
+    ...mockDatabase.studySessions.map(
+      (session) => session.id
+    )
+  ) + 1;
+function validateTask(payload) {
+  if (!payload.title?.trim()) {
+    throw new Error("Task title is required");
+  }
+
+  if (payload.title.trim().length > 150) {
+    throw new Error(
+      "Title cannot exceed 150 characters"
+    );
+  }
+
+  if (!taskCategories.some(
+    (item) => item.value === payload.category
+  )) {
+    throw new Error("Invalid task category");
+  }
+
+  if (!taskPriorities.some(
+    (item) => item.value === payload.priority
+  )) {
+    throw new Error("Invalid task priority");
+  }
+
+  if (!taskStatuses.some(
+    (item) => item.value === payload.status
+  )) {
+    throw new Error("Invalid task status");
+  }
+
+  if (
+    payload.dueDate &&
+    !isValidDate(payload.dueDate)
+  ) {
+    throw new Error("Invalid due date");
+  }
+
+  const minutes = Number(
+    payload.estimatedMinutes
+  );
+
+  if (
+    !Number.isInteger(minutes) ||
+    minutes < 1 ||
+    minutes > 6000
+  ) {
+    throw new Error(
+      "Estimated duration must be between 1 and 6000 minutes"
+    );
+  }
+}
+
+function normalizeTask(payload) {
+  return {
+    title: payload.title.trim(),
+    description: payload.description?.trim() || "",
+    category: payload.category,
+    priority: payload.priority,
+    status: payload.status,
+    dueDate: payload.dueDate || null,
+    estimatedMinutes: Number(
+      payload.estimatedMinutes
+    ),
+  };
+}
+
+export async function getProductivityData() {
+  await delay();
+
+  return structuredClone({
+    ...mockDatabase,
+
+    goals: mockDatabase.goals.map(
+      synchronizeGoalStatus
+    ),
+  });
+}
+
+export async function getTasks() {
+  await delay();
+
+  return structuredClone(mockDatabase.tasks);
+}
+
+export async function createTask(payload) {
+  await delay();
+
+  validateTask(payload);
+
+  const task = {
+    id: nextTaskId++,
+
+    ...normalizeTask(payload),
+
+    createdAt: getLocalDate(),
+
+    completedAt:
+      payload.status === "completed"
+        ? new Date().toISOString()
+        : null,
+  };
+
+  mockDatabase.tasks.push(task);
+
+  return structuredClone(task);
+}
+
+export async function updateTask(taskId, payload) {
+  await delay();
+
+  const index = mockDatabase.tasks.findIndex(
+    (task) => task.id === taskId
+  );
+
+  if (index === -1) {
+    throw new Error("Task not found");
+  }
+
+  const existingTask = mockDatabase.tasks[index];
+
+  const merged = {
+    ...existingTask,
+    ...payload,
+  };
+
+  validateTask(merged);
+
+  const updatedTask = {
+    ...existingTask,
+
+    ...normalizeTask(merged),
+
+    completedAt:
+      merged.status === "completed"
+        ? existingTask.completedAt ||
+          new Date().toISOString()
+        : null,
+  };
+
+  mockDatabase.tasks[index] = updatedTask;
+
+  return structuredClone(updatedTask);
+}
+
+export async function deleteTask(taskId) {
+  await delay();
+
+  const index = mockDatabase.tasks.findIndex(
+    (task) => task.id === taskId
+  );
+
+  if (index === -1) {
+    throw new Error("Task not found");
+  }
+
+  mockDatabase.tasks.splice(index, 1);
+
+  return { success: true };
+}
+
+export async function updateProductivityTaskStatus(
+  taskId,
+  status
+) {
+  return updateTask(taskId, { status });
+}
+export async function createFocusSession(payload) {
+  await delay();
+
+  const minutes = Number(payload.durationMinutes);
+
+  if (
+    !Number.isInteger(minutes) ||
+    minutes < 1 ||
+    minutes > 120
+  ) {
+    throw new Error("Invalid focus duration");
+  }
+
+  if (!payload.focusSessionId) {
+    throw new Error("Focus session ID is required");
+  }
+
+  const existingSession =
+    mockDatabase.studySessions.find(
+      (session) =>
+        session.focusSessionId === payload.focusSessionId
+    );
+
+  if (existingSession) {
+    return structuredClone(existingSession);
+  }
+validateDailyStudyTime({
+  date: payload.date || getLocalDate(),
+  durationMinutes: minutes,
+});
+  const session = {
+    id: nextStudySessionId++,
+
+    focusSessionId: payload.focusSessionId,
+
+    title: payload.title || "Focus Session",
+
+    taskId: payload.taskId ?? null,
+
+    category: payload.category || "other",
+
+    date: payload.date || getLocalDate(),
+
+    durationMinutes: minutes,
+
+    source: "pomodoro",
+
+    completedAt: new Date().toISOString(),
+  };
+
+  mockDatabase.studySessions.push(session);
+
+  return structuredClone(session);
+}
+
+export async function getStudySessions() {
+  await delay();
+
+  return structuredClone(
+    mockDatabase.studySessions
+  );
+}
+
+function validateManualSession(payload) {
+  if (!payload.title?.trim()) {
+    throw new Error("Session title is required");
+  }
+
+  if (payload.title.trim().length > 150) {
+    throw new Error("Session title is too long");
+  }
+
+  if (
+    !isValidDate(payload.date) ||
+    payload.date > getLocalDate()
+  ) {
+    throw new Error(
+      "Enter a valid date that is not in the future"
+    );
+  }
+
+  if (!sessionCategories.some(
+    (item) => item.value === payload.category
+  )) {
+    throw new Error("Invalid study category");
+  }
+
+  const minutes = Number(
+    payload.durationMinutes
+  );
+
+  if (
+    !Number.isInteger(minutes) ||
+    minutes < 1 ||
+    minutes > 1440
+  ) {
+    throw new Error(
+      "Study duration must be between 1 and 1440 minutes"
+    );
+  }
+
+  if (
+    payload.taskId != null &&
+    !mockDatabase.tasks.some(
+      (task) => task.id === Number(payload.taskId)
+    )
+  ) {
+    throw new Error("Linked task not found");
+  }
+}
+
+function normalizeManualSession(payload) {
+  return {
+    title: payload.title.trim(),
+
+    category: payload.category,
+
+    date: payload.date,
+
+    durationMinutes: Number(
+      payload.durationMinutes
+    ),
+
+    taskId:
+      payload.taskId == null
+        ? null
+        : Number(payload.taskId),
+
+    notes: payload.notes?.trim() || "",
+  };
+}
+
+function validateDailyStudyTime(
+  payload,
+  excludedId = null
+) {
+  const existingMinutes =
+    mockDatabase.studySessions
+      .filter(
+        (session) =>
+          session.date === payload.date &&
+          session.id !== excludedId
+      )
+      .reduce(
+        (sum, session) =>
+          sum + session.durationMinutes,
+        0
+      );
+
+  if (
+    existingMinutes +
+      Number(payload.durationMinutes) > 1440
+  ) {
+    throw new Error(
+      "Total study time cannot exceed 24 hours in one day"
+    );
+  }
+}
+
+export async function createStudySession(payload) {
+  await delay();
+
+  validateManualSession(payload);
+  validateDailyStudyTime(payload);
+
+  const session = {
+    id: nextStudySessionId++,
+
+    ...normalizeManualSession(payload),
+
+    source: "manual",
+
+    createdAt: new Date().toISOString(),
+  };
+
+  mockDatabase.studySessions.push(session);
+
+  return structuredClone(session);
+}
+
+export async function updateStudySession(
+  sessionId,
+  payload
+) {
+  await delay();
+
+  const index =
+    mockDatabase.studySessions.findIndex(
+      (session) => session.id === sessionId
+    );
+
+  if (index === -1) {
+    throw new Error("Study session not found");
+  }
+
+  const existing =
+    mockDatabase.studySessions[index];
+
+  if (existing.source !== "manual") {
+    throw new Error(
+      "Pomodoro sessions cannot be edited"
+    );
+  }
+
+  const merged = {
+    ...existing,
+    ...payload,
+  };
+
+  validateManualSession(merged);
+
+  validateDailyStudyTime(
+    merged,
+    sessionId
+  );
+
+  const updated = {
+    ...existing,
+
+    ...normalizeManualSession(merged),
+
+    updatedAt: new Date().toISOString(),
+  };
+
+  mockDatabase.studySessions[index] = updated;
+
+  return structuredClone(updated);
+}
+
+export async function deleteStudySession(
+  sessionId
+) {
+  await delay();
+
+  const index =
+    mockDatabase.studySessions.findIndex(
+      (session) => session.id === sessionId
+    );
+
+  if (index === -1) {
+    throw new Error("Study session not found");
+  }
+
+  if (
+    mockDatabase.studySessions[index].source
+      !== "manual"
+  ) {
+    throw new Error(
+      "Pomodoro sessions cannot be deleted"
+    );
+  }
+
+  mockDatabase.studySessions.splice(index, 1);
+
+  return { success: true };
+}
+
+export async function updateStudyTargets(payload) {
+  await delay();
+
+  const daily = Number(
+    payload.dailyStudyGoal
+  );
+
+  const weekly = Number(
+    payload.weeklyStudyGoal
+  );
+
+  if (
+    !Number.isInteger(daily) ||
+    daily < 1 ||
+    daily > 1440
+  ) {
+    throw new Error("Invalid daily study target");
+  }
+
+  if (
+    !Number.isInteger(weekly) ||
+    weekly < 1 ||
+    weekly > 10080
+  ) {
+    throw new Error("Invalid weekly study target");
+  }
+
+  mockDatabase.settings = {
+    ...mockDatabase.settings,
+
+    dailyStudyGoal: daily,
+
+    weeklyStudyGoal: weekly,
+  };
+
+  return structuredClone(
+    mockDatabase.settings
+  );
+}
+
+/* ========================================
+   GOAL MANAGEMENT
+======================================== */
+
+function validateGoalData(payload) {
+  if (!payload.title?.trim()) {
+    throw new Error("Goal title is required");
+  }
+
+  if (payload.title.trim().length > 150) {
+    throw new Error("Goal title is too long");
+  }
+
+  if (
+    !goalCategories.some(
+      (item) => item.value === payload.category
+    )
+  ) {
+    throw new Error("Invalid goal category");
+  }
+
+  if (
+    !goalPeriods.some(
+      (item) => item.value === payload.period
+    )
+  ) {
+    throw new Error("Invalid goal period");
+  }
+
+  const target = Number(payload.targetValue);
+  const current = Number(payload.currentValue);
+
+  if (!Number.isFinite(target) || target <= 0) {
+    throw new Error(
+      "Target must be greater than zero"
+    );
+  }
+
+  if (
+    !Number.isFinite(current) ||
+    current < 0 ||
+    current > target
+  ) {
+    throw new Error(
+      "Progress must be between zero and the target"
+    );
+  }
+
+  if (!payload.unit?.trim()) {
+    throw new Error(
+      "Measurement unit is required"
+    );
+  }
+
+  if (
+    !isValidDate(payload.startDate) ||
+    !isValidDate(payload.deadline)
+  ) {
+    throw new Error("Enter valid goal dates");
+  }
+
+  if (payload.deadline < payload.startDate) {
+    throw new Error(
+      "Deadline cannot be before the start date"
+    );
+  }
+}
+
+function normalizeGoalData(payload) {
+  return {
+    title: payload.title.trim(),
+    description: payload.description?.trim() || "",
+    category: payload.category,
+    period: payload.period,
+    targetValue: Number(payload.targetValue),
+    currentValue: Number(payload.currentValue),
+    unit: payload.unit.trim(),
+    startDate: payload.startDate,
+    deadline: payload.deadline,
+  };
+}
+
+function synchronizeGoalStatus(goal) {
+  const status = getGoalStatus(goal);
+
+  return {
+    ...goal,
+    status,
+
+    completedAt:
+      status === "completed"
+        ? goal.completedAt ||
+          new Date().toISOString()
+        : null,
+  };
+}
+
+export async function getGoals() {
+  await delay();
+
+  return structuredClone(
+    mockDatabase.goals.map(synchronizeGoalStatus)
+  );
+}
+
+export async function createGoal(payload) {
+  await delay();
+
+  validateGoalData(payload);
+
+  const goal = synchronizeGoalStatus({
+    id: nextGoalId++,
+
+    ...normalizeGoalData(payload),
+
+    completedAt: null,
+
+    createdAt: new Date().toISOString(),
+  });
+
+  mockDatabase.goals.push(goal);
+
+  return structuredClone(goal);
+}
+
+export async function updateGoal(goalId, payload) {
+  await delay();
+
+  const index = mockDatabase.goals.findIndex(
+    (goal) => goal.id === goalId
+  );
+
+  if (index === -1) {
+    throw new Error("Goal not found");
+  }
+
+  const existing = mockDatabase.goals[index];
+
+  const merged = {
+    ...existing,
+    ...payload,
+  };
+
+  validateGoalData(merged);
+
+  const updated = synchronizeGoalStatus({
+    ...existing,
+
+    ...normalizeGoalData(merged),
+
+    updatedAt: new Date().toISOString(),
+  });
+
+  mockDatabase.goals[index] = updated;
+
+  return structuredClone(updated);
+}
+
+export async function updateGoalProgress(
+  goalId,
+  currentValue
+) {
+  await delay();
+
+  const index = mockDatabase.goals.findIndex(
+    (goal) => goal.id === goalId
+  );
+
+  if (index === -1) {
+    throw new Error("Goal not found");
+  }
+
+  const goal = mockDatabase.goals[index];
+
+  const progress = Number(currentValue);
+
+  if (
+    currentValue === "" ||
+    currentValue == null ||
+    !Number.isFinite(progress) ||
+    progress < 0 ||
+    progress > goal.targetValue
+  ) {
+    throw new Error(
+      `Progress must be between 0 and ${goal.targetValue}`
+    );
+  }
+
+  const updated = synchronizeGoalStatus({
+    ...goal,
+
+    currentValue: progress,
+
+    updatedAt: new Date().toISOString(),
+  });
+
+  mockDatabase.goals[index] = updated;
+
+  return structuredClone(updated);
+}
+
+export async function deleteGoal(goalId) {
+  await delay();
+
+  const index = mockDatabase.goals.findIndex(
+    (goal) => goal.id === goalId
+  );
+
+  if (index === -1) {
+    throw new Error("Goal not found");
+  }
+
+  mockDatabase.goals.splice(index, 1);
+
+  return { success: true };
+}
+
+/* ========================================
+   REMINDER MANAGEMENT
+======================================== */
+
+function validateReminder(payload) {
+  if (!payload.title?.trim()) {
+    throw new Error("Reminder title is required");
+  }
+
+  if (payload.title.trim().length > 150) {
+    throw new Error("Reminder title is too long");
+  }
+
+  if (
+    !reminderCategories.some(
+      (item) => item.value === payload.category
+    )
+  ) {
+    throw new Error("Invalid reminder category");
+  }
+
+  if (
+    !reminderPriorities.some(
+      (item) => item.value === payload.priority
+    )
+  ) {
+    throw new Error("Invalid reminder priority");
+  }
+
+  if (!isValidDate(payload.date)) {
+    throw new Error("Invalid reminder date");
+  }
+
+  if (!isValidReminderTime(payload.time)) {
+    throw new Error("Invalid reminder time");
+  }
+}
+
+function normalizeReminder(payload) {
+  return {
+    title: payload.title.trim(),
+    description: payload.description?.trim() || "",
+    category: payload.category,
+    priority: payload.priority,
+    date: payload.date,
+    time: payload.time,
+  };
+}
+
+function findReminderIndex(reminderId) {
+  const index = mockDatabase.reminders.findIndex(
+    (reminder) => reminder.id === reminderId
+  );
+
+  if (index === -1) {
+    throw new Error("Reminder not found");
+  }
+
+  return index;
+}
+
+export async function getReminders() {
+  await delay();
+
+  return structuredClone(mockDatabase.reminders);
+}
+
+export async function createReminder(payload) {
+  await delay();
+
+  validateReminder(payload);
+
+  if (getReminderDateTime(payload) <= new Date()) {
+    throw new Error(
+      "Schedule the reminder for a future time"
+    );
+  }
+
+  const reminder = {
+    id: nextReminderId++,
+    ...normalizeReminder(payload),
+    status: "pending",
+    snoozeCount: 0,
+    completedAt: null,
+    createdAt: new Date().toISOString(),
+  };
+
+  mockDatabase.reminders.push(reminder);
+
+  return structuredClone(reminder);
+}
+
+export async function updateReminder(
+  reminderId,
+  payload
+) {
+  await delay();
+
+  const index = findReminderIndex(reminderId);
+  const existing = mockDatabase.reminders[index];
+
+  const merged = {
+    ...existing,
+    ...payload,
+  };
+
+  validateReminder(merged);
+
+  const scheduleChanged =
+    merged.date !== existing.date ||
+    merged.time !== existing.time;
+
+  if (
+    scheduleChanged &&
+    getReminderDateTime(merged) <= new Date()
+  ) {
+    throw new Error(
+      "Choose a future reminder time"
+    );
+  }
+
+  const updated = {
+    ...existing,
+    ...normalizeReminder(merged),
+    updatedAt: new Date().toISOString(),
+  };
+
+  mockDatabase.reminders[index] = updated;
+
+  return structuredClone(updated);
+}
+
+export async function deleteReminder(reminderId) {
+  await delay();
+
+  const index = findReminderIndex(reminderId);
+
+  mockDatabase.reminders.splice(index, 1);
+
+  return { success: true };
+}
+
+export async function updateReminderStatus(
+  reminderId,
+  status
+) {
+  await delay();
+
+  if (!["pending", "completed"].includes(status)) {
+    throw new Error("Invalid reminder status");
+  }
+
+  const index = findReminderIndex(reminderId);
+  const existing = mockDatabase.reminders[index];
+
+  const updated = {
+    ...existing,
+    status,
+    completedAt:
+      status === "completed"
+        ? existing.completedAt ||
+          new Date().toISOString()
+        : null,
+    updatedAt: new Date().toISOString(),
+  };
+
+  mockDatabase.reminders[index] = updated;
+
+  return structuredClone(updated);
+}
+
+export async function snoozeReminder(
+  reminderId,
+  minutes
+) {
+  await delay();
+
+  const duration = Number(minutes);
+
+  if (
+    !snoozeOptions.some(
+      (option) => option.value === duration
+    )
+  ) {
+    throw new Error("Invalid snooze duration");
+  }
+
+  const index = findReminderIndex(reminderId);
+  const existing = mockDatabase.reminders[index];
+
+  if (existing.status === "completed") {
+    throw new Error(
+      "Completed reminders cannot be snoozed"
+    );
+  }
+
+  const scheduled = getReminderDateTime(existing);
+
+  const baseTime = Math.max(
+    Date.now(),
+    scheduled.getTime()
+  );
+
+  const nextTime = new Date(
+    Math.ceil(
+      (baseTime + duration * 60000) / 60000
+    ) * 60000
+  );
+
+  const updated = {
+    ...existing,
+    date: getLocalDate(nextTime),
+    time: getLocalTime(nextTime),
+    status: "pending",
+    snoozeCount: (existing.snoozeCount || 0) + 1,
+    snoozedAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  };
+
+  mockDatabase.reminders[index] = updated;
+
+  return structuredClone(updated);
+}
+
+/* ========================================
+   INTELLIGENT STUDY PLANNER
+======================================== */
+
+export async function getStudyPlans() {
+  await delay();
+
+  return structuredClone(
+    mockDatabase.studyPlans
+  );
+}
+
+export async function createStudyPlan(payload) {
+  await delay();
+
+  if (!isValidDate(payload.date)) {
+    throw new Error("Invalid plan date");
+  }
+
+  if (
+    !Array.isArray(payload.blocks) ||
+    !payload.blocks.some(
+      (block) => block.type === "study"
+    )
+  ) {
+    throw new Error(
+      "Generate at least one study block"
+    );
+  }
+
+  const duplicate = mockDatabase.studyPlans.some(
+    (plan) => plan.date === payload.date
+  );
+
+  if (duplicate) {
+    throw new Error(
+      "A plan already exists for this date. Delete it before saving another."
+    );
+  }
+
+  const plan = {
+    id: nextStudyPlanId++,
+    date: payload.date,
+    settings: structuredClone(payload.settings),
+    availableMinutes: payload.availableMinutes,
+    blocks: structuredClone(payload.blocks),
+    unscheduled: structuredClone(
+      payload.unscheduled || []
+    ),
+    status: "active",
+    createdAt: new Date().toISOString(),
+    completedAt: null,
+  };
+
+  mockDatabase.studyPlans.push(plan);
+
+  return structuredClone(plan);
+}
+
+export async function updateStudyPlanBlock(
+  planId,
+  blockId,
+  completed
+) {
+  await delay();
+
+  if (typeof completed !== "boolean") {
+    throw new Error("Invalid completion value");
+  }
+
+  const plan = mockDatabase.studyPlans.find(
+    (item) => item.id === planId
+  );
+
+  if (!plan) {
+    throw new Error("Study plan not found");
+  }
+
+  const block = plan.blocks.find(
+    (item) => item.id === blockId
+  );
+
+  if (!block || block.type !== "study") {
+    throw new Error("Study block not found");
+  }
+
+  block.completed = completed;
+
+  block.completedAt = completed
+    ? block.completedAt || new Date().toISOString()
+    : null;
+
+  const allCompleted = plan.blocks
+    .filter((item) => item.type === "study")
+    .every((item) => item.completed);
+
+  plan.status = allCompleted
+    ? "completed"
+    : "active";
+
+  plan.completedAt = allCompleted
+    ? plan.completedAt || new Date().toISOString()
+    : null;
+
+  plan.updatedAt = new Date().toISOString();
+
+  return structuredClone(plan);
+}
+
+export async function deleteStudyPlan(planId) {
+  await delay();
+
+  const index = mockDatabase.studyPlans.findIndex(
+    (plan) => plan.id === planId
+  );
+
+  if (index === -1) {
+    throw new Error("Study plan not found");
+  }
+
+  mockDatabase.studyPlans.splice(index, 1);
+
+  return { success: true };
+}
+    
+
+========== src/utils/productivityMappers.js ==========
+// ==========================================
+// COMMON UTILITIES
+// ==========================================
+
+export function extractDate(value) {
+  return value ? value.slice(0, 10) : null;
+}
+
+export function extractTime(value) {
+  return value ? value.slice(11, 16) : null;
+}
+
+export function toLocalDateTime(date, time = "00:00") {
+  return date ? `${date}T${time}:00` : null;
+}
+
+export function formatLocalDateTime(date) {
+  const pad = (value) => String(value).padStart(2, "0");
+
+  return (
+    `${date.getFullYear()}-` +
+    `${pad(date.getMonth() + 1)}-` +
+    `${pad(date.getDate())}T` +
+    `${pad(date.getHours())}:` +
+    `${pad(date.getMinutes())}:` +
+    `${pad(date.getSeconds())}`
+  );
+}
+
+export function mapCategory(category) {
+  const categories = {
+    academic: "academic",
+    career: "career",
+    personal: "personal",
+    dsa: "career",
+    skills: "career",
+    other: "other",
+  };
+
+  return categories[category] || "other";
+}
+
+
+// ==========================================
+// TASK MAPPERS
+// ==========================================
+
+export function mapTask(task) {
+  return {
+    id: task.task_id,
+    title: task.title,
+    description: task.description || "",
+    category: task.category,
+    priority: task.priority,
+    status: task.status,
+    dueDate: extractDate(task.deadline),
+    estimatedMinutes: task.estimated_minutes ?? 0,
+    createdAt: extractDate(task.created_at),
+    completedAt: task.completed_at,
+    updatedAt: task.updated_at,
+  };
+}
+
+export function mapTaskPayload(payload) {
+  const result = {};
+
+  if ("title" in payload)
+    result.title = payload.title.trim();
+
+  if ("description" in payload)
+    result.description = payload.description?.trim() || "";
+
+  if ("category" in payload)
+    result.category = mapCategory(payload.category);
+
+  if ("priority" in payload)
+    result.priority = payload.priority;
+
+  if ("status" in payload)
+    result.status = payload.status;
+
+  if ("dueDate" in payload)
+    result.deadline = toLocalDateTime(
+      payload.dueDate,
+      "23:59"
+    );
+
+  if ("estimatedMinutes" in payload)
+    result.estimated_minutes = Number(
+      payload.estimatedMinutes
+    );
+
+  return result;
+}
+
+
+// ==========================================
+// STUDY SESSION MAPPERS
+// ==========================================
+
+export function mapStudySession(session) {
+  return {
+    id: session.session_id,
+    title: session.title,
+    category: session.category,
+    date: extractDate(session.start_time),
+    startTime: session.start_time,
+    endTime: session.end_time,
+    durationMinutes: Number(
+      session.duration_minutes || 0
+    ),
+    source:
+      session.session_type === "pomodoro"
+        ? "pomodoro"
+        : "manual",
+    sessionType: session.session_type,
+    status: session.status,
+    taskId: session.task_id ?? null,
+    focusSessionId: session.focus_session_id ?? null,
+    breakMinutes: session.break_minutes ?? 0,
+    focusRating: session.focus_rating,
+    notes: session.notes || "",
+    createdAt: session.created_at,
+    updatedAt: session.updated_at,
+    completedAt:
+      session.status === "completed"
+        ? session.end_time
+        : null,
+  };
+}
+
+
+// ==========================================
+// GOAL MAPPERS
+// ==========================================
+
+export function mapGoal(goal) {
+  const target = Number(goal.target_value ?? 100);
+
+  const progress = Number(
+    goal.progress_percentage ?? 0
+  );
+
+  const current = Number(
+    goal.current_value ??
+    ((target * progress) / 100)
+  );
+
+  const today = formatLocalDateTime(
+    new Date()
+  ).slice(0, 10);
+
+  let status = "active";
+
+  if (goal.status === "completed") {
+    status = "completed";
+  } else if (goal.status === "cancelled") {
+    status = "cancelled";
+  } else if (
+    goal.target_date &&
+    goal.target_date < today
+  ) {
+    status = "overdue";
+  }
+
+  return {
+    id: goal.goal_id,
+    title: goal.title,
+    description: goal.description || "",
+    category: goal.category,
+    period: goal.period ?? goal.goal_type,
+    targetValue: target,
+    currentValue: current,
+    unit: goal.unit ?? "%",
+    startDate: goal.start_date,
+    deadline: goal.target_date,
+    progressPercentage: progress,
+    priority: goal.priority,
+    status,
+    completedAt: goal.completed_at,
+    createdAt: goal.created_at,
+    updatedAt: goal.updated_at,
+  };
+}
+
+
+// ==========================================
+// REMINDER MAPPERS
+// ==========================================
+
+export function mapReminder(reminder) {
+  return {
+    id: reminder.reminder_id,
+    title: reminder.title,
+    description: reminder.description || "",
+    category: reminder.reminder_type,
+    priority: reminder.priority ?? "medium",
+    date: extractDate(reminder.reminder_time),
+    time: extractTime(reminder.reminder_time),
+    status:
+      reminder.status === "sent"
+        ? "completed"
+        : reminder.status,
+    notificationType: reminder.notification_type,
+    snoozeCount: reminder.snooze_count ?? 0,
+    completedAt: reminder.sent_at,
+    createdAt: reminder.created_at,
+    updatedAt: reminder.updated_at,
+  };
+}
+
+
+// ==========================================
+// STUDY PLAN MAPPERS
+// ==========================================
+
+export function timeToMinutes(time) {
+  const [hours, minutes] = time
+    .split(":")
+    .map(Number);
+
+  return hours * 60 + minutes;
+}
+
+export function mapStudyPlanItem(item) {
+  const startTime = item.start_time.slice(0, 5);
+  const endTime = item.end_time.slice(0, 5);
+
+  return {
+    id: item.item_id,
+    type: item.block_type ?? "study",
+    title: item.title,
+    description: item.description || "",
+    date: item.scheduled_date,
+    startTime,
+    endTime,
+    durationMinutes:
+      timeToMinutes(endTime) -
+      timeToMinutes(startTime),
+    priority: item.priority,
+    category: item.category ?? "other",
+    source: item.source ?? "manual",
+    sourceId: item.source_id ?? null,
+    reason: item.reason ?? "",
+    score: item.score ?? 0,
+    status: item.status,
+    completed: item.status === "completed",
+    completedAt: item.completed_at,
+  };
+}
+
+export function mapStudyPlan(plan) {
+  const blocks = (plan.items || [])
+    .map(mapStudyPlanItem)
+    .sort((a, b) =>
+      `${a.date}T${a.startTime}`.localeCompare(
+        `${b.date}T${b.startTime}`
+      )
+    );
+
+  return {
+    id: plan.plan_id,
+    title: plan.title,
+    description: plan.description || "",
+    date: plan.start_date,
+    startDate: plan.start_date,
+    endDate: plan.end_date,
+    category: plan.category,
+    planType: plan.plan_type,
+    generatedBy: plan.generated_by,
+    availableMinutes:
+      plan.available_minutes ??
+      plan.target_study_minutes,
+    settings: plan.settings ?? {},
+    blocks,
+    unscheduled: plan.unscheduled ?? [],
+    status: plan.status,
+    createdAt: plan.created_at,
+    updatedAt: plan.updated_at,
+    completedAt: plan.completed_at ?? null,
+  };
+}
+
+
+// ==========================================
+// DEFAULT PRODUCTIVITY SETTINGS
+// ==========================================
+
+export const defaultProductivitySettings = {
+  dailyStudyGoal: 360,
+  weeklyStudyGoal: 1800,
+  focusDuration: 25,
+  shortBreakDuration: 5,
+  longBreakDuration: 15,
+  sessionsBeforeLongBreak: 4,
+};
+
+
+// ==========================================
+// UNIFIED PRODUCTIVITY OVERVIEW
+// ==========================================
+
+export function mapProductivityOverview(data) {
+  return {
+    settings: {
+      ...defaultProductivitySettings,
+      ...(data.settings || {}),
+    },
+
+    tasks: (data.tasks || []).map(mapTask),
+
+    studySessions: (data.study_sessions || [])
+      .filter(
+        (session) => session.status === "completed"
+      )
+      .map(mapStudySession),
+
+    goals: (data.goals || []).map(mapGoal),
+
+    reminders: (data.reminders || []).map(mapReminder),
+
+    studyPlans: (data.study_plans || []).map(mapStudyPlan),
+
+    analytics: data.analytics ?? null,
+  };
+}
+
+========== src/services/apiClient.js ==========
+
+import axios from "axios";
+
+export const TOKEN_KEY = "student-ai-os-access-token";
+
+const apiClient = axios.create({
+  baseURL:
+    import.meta.env.VITE_API_BASE_URL ||
+    "http://127.0.0.1:8000",
+
+  timeout:
+    Number(import.meta.env.VITE_API_TIMEOUT) ||
+    15000,
+
+  headers: {
+    Accept: "application/json",
+  },
+});
+
+// REQUEST INTERCEPTOR
+
+apiClient.interceptors.request.use(
+  (config) => {
+    const token = localStorage.getItem(TOKEN_KEY);
+
+    if (token) {
+      config.headers.Authorization = `Bearer ${token}`;
+    }
+
+    return config;
+  },
+  (error) => Promise.reject(error)
+);
+
+// RESPONSE INTERCEPTOR
+
+apiClient.interceptors.response.use(
+  (response) => response,
+
+  (error) => {
+    const url = error.config?.url || "";
+
+    const isAuthRequest =
+      url.endsWith("/auth/login") ||
+      url.endsWith("/auth/register");
+
+    const currentToken =
+      localStorage.getItem(TOKEN_KEY);
+
+    const requestToken =
+      error.config?.headers?.Authorization;
+
+    if (
+      error.response?.status === 401 &&
+      !isAuthRequest &&
+      currentToken &&
+      requestToken === `Bearer ${currentToken}`
+    ) {
+      localStorage.removeItem(TOKEN_KEY);
+
+      window.dispatchEvent(
+        new Event("auth:expired")
+      );
+    }
+
+    return Promise.reject(error);
+  }
+);
+
+// ERROR HANDLER
+
+export function getApiError(error) {
+  const detail = error.response?.data?.detail;
+
+  if (typeof detail === "string") {
+    return detail;
+  }
+
+  if (Array.isArray(detail)) {
+    return detail
+      .map((item) => {
+        const field = item.loc?.slice(1).join(".");
+
+        return field
+          ? `${field}: ${item.msg}`
+          : item.msg;
+      })
+      .join(", ");
+  }
+
+  if (error.code === "ECONNABORTED") {
+    return "Request timed out. Please try again.";
+  }
+
+  if (!error.response) {
+    return error.message && !error.isAxiosError
+      ? error.message
+      : "Unable to connect to the backend.";
+  }
+
+  return error.message || "Something went wrong.";
+}
+
+export default apiClient;
+
+========== src/context/ProductivityContext.jsx ==========
+import useFocusTimer from "../hooks/useFocusTimer";
+import {
+  createContext,
+  useState,
+  useEffect,
+  useRef,
+} from "react";
+
+import {
+    createStudyPlan,
+updateStudyPlanBlock,
+deleteStudyPlan,
+  getProductivityData,
+  updateProductivityTaskStatus,
+  createTask,
+  updateTask,
+  deleteTask,
+  createStudySession,
+updateStudySession,
+deleteStudySession,
+updateStudyTargets, 
+createGoal,
+updateGoal,
+updateGoalProgress,
+deleteGoal,
+createReminder,
+updateReminder,
+deleteReminder,
+updateReminderStatus,
+snoozeReminder,
+} from "../services/productivityService";
+
+export const ProductivityContext = createContext(null);
+
+export function ProductivityProvider({ children }) {
+    const { sessionVersion } = useFocusTimer();
+  const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState(null);
+  const [retryCount, setRetryCount] = useState(0);
+
+  const mutationLock = useRef(false);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function fetchData() {
+      try {
+        setLoading(true);
+        setError(null);
+
+        const response = await getProductivityData();
+
+        if (!cancelled) {
+          setData(response);
+        }
+      } catch (error) {
+        if (!cancelled) {
+          setError(
+            error.message ||
+            "Failed to load productivity data"
+          );
+        }
+      } finally {
+        if (!cancelled) {
+          setLoading(false);
+        }
+      }
+    }
+
+    fetchData();
+
+    return () => {
+      cancelled = true;
+    };
+}, [retryCount, sessionVersion]);
+
+  function retry() {
+    if (mutationLock.current) return;
+
+    setRetryCount((previous) => previous + 1);
+  }
+
+  async function refreshProductivityData() {
+    const response = await getProductivityData();
+
+    setData(response);
+
+    return response;
+  }
+
+  async function executeMutation(operation) {
+    if (mutationLock.current) {
+      throw new Error(
+        "Another operation is in progress"
+      );
+    }
+
+    if (loading || !data || error) {
+      throw new Error(
+        "Productivity data is not ready"
+      );
+    }
+
+    mutationLock.current = true;
+    setSaving(true);
+
+    try {
+      const result = await operation();
+
+      try {
+        await refreshProductivityData();
+      } catch {
+        setError(
+          "Changes saved, but data could not be refreshed. Please retry."
+        );
+      }
+
+      return result;
+    } finally {
+      mutationLock.current = false;
+      setSaving(false);
+    }
+  }
+
+  async function changeTaskStatus(taskId, status) {
+    return executeMutation(() =>
+      updateProductivityTaskStatus(taskId, status)
+    );
+  }
+async function addTask(payload) {
+  return executeMutation(() =>
+    createTask(payload)
+  );
+}
+
+async function editTask(taskId, payload) {
+  return executeMutation(() =>
+    updateTask(taskId, payload)
+  );
+}
+
+async function removeTask(taskId) {
+  return executeMutation(() =>
+    deleteTask(taskId)
+  );
+}
+async function addStudySession(payload) {
+  return executeMutation(() =>
+    createStudySession(payload)
+  );
+}
+
+async function editStudySession(
+  sessionId,
+  payload
+) {
+  return executeMutation(() =>
+    updateStudySession(sessionId, payload)
+  );
+}
+
+async function removeStudySession(sessionId) {
+  return executeMutation(() =>
+    deleteStudySession(sessionId)
+  );
+}
+
+async function saveStudyTargets(payload) {
+  return executeMutation(() =>
+    updateStudyTargets(payload)
+  );
+}
+async function addGoal(payload) {
+  return executeMutation(() =>
+    createGoal(payload)
+  );
+}
+
+async function editGoal(goalId, payload) {
+  return executeMutation(() =>
+    updateGoal(goalId, payload)
+  );
+}
+
+async function changeGoalProgress(
+  goalId,
+  currentValue
+) {
+  return executeMutation(() =>
+    updateGoalProgress(goalId, currentValue)
+  );
+}
+
+async function removeGoal(goalId) {
+  return executeMutation(() =>
+    deleteGoal(goalId)
+  );
+}
+async function addReminder(payload) {
+  return executeMutation(() =>
+    createReminder(payload)
+  );
+}
+
+async function editReminder(reminderId, payload) {
+  return executeMutation(() =>
+    updateReminder(reminderId, payload)
+  );
+}
+
+async function removeReminder(reminderId) {
+  return executeMutation(() =>
+    deleteReminder(reminderId)
+  );
+}
+
+async function changeReminderStatus(
+  reminderId,
+  status
+) {
+  return executeMutation(() =>
+    updateReminderStatus(reminderId, status)
+  );
+}
+
+async function postponeReminder(
+  reminderId,
+  minutes
+) {
+  return executeMutation(() =>
+    snoozeReminder(reminderId, minutes)
+  );
+}
+async function addStudyPlan(payload) {
+  return executeMutation(() =>
+    createStudyPlan(payload)
+  );
+}
+
+async function changeStudyPlanBlock(
+  planId,
+  blockId,
+  completed
+) {
+  return executeMutation(() =>
+    updateStudyPlanBlock(
+      planId,
+      blockId,
+      completed
+    )
+  );
+}
+
+async function removeStudyPlan(planId) {
+  return executeMutation(() =>
+    deleteStudyPlan(planId)
+  );
+}
+ const value = {
+    addStudyPlan,
+changeStudyPlanBlock,
+removeStudyPlan,
+    addReminder,
+editReminder,
+removeReminder,
+changeReminderStatus,
+postponeReminder,
+    addGoal,
+editGoal,
+changeGoalProgress,
+removeGoal,
+    addStudySession,
+editStudySession,
+removeStudySession,
+saveStudyTargets,
+  data,
+  loading,
+  saving,
+  error,
+  retry,
+  refreshProductivityData,
+  changeTaskStatus,
+  addTask,
+  editTask,
+  removeTask,
+};
+
+  return (
+    <ProductivityContext.Provider value={value}>
+      {children}
+    </ProductivityContext.Provider>
+  );
+}
+
+export default ProductivityProvider;
+
+========== src/context/FocusTimerContext.jsx ==========
+
+import {
+  createContext,
+  useState,
+  useEffect,
+  useRef,
+} from "react";
+
+import {
+  defaultFocusSettings,
+  focusModes,
+} from "../constants/focusOptions";
+
+import {
+  getModeDuration,
+  getRemainingSeconds,
+  validateFocusSettings,
+} from "../utils/focusUtils";
+
+import {
+  createFocusSession,
+} from "../services/productivityService";
+
+import {
+  getLocalDate,
+} from "../utils/attendanceUtils";
+
+export const FocusTimerContext =
+  createContext(null);
+
+export function FocusTimerProvider({ children }) {
+  const [settings, setSettings] = useState({
+    ...defaultFocusSettings,
+  });
+
+  const [mode, setMode] = useState("focus");
+
+  const [remaining, setRemaining] = useState(
+    defaultFocusSettings.focusDuration * 60
+  );
+
+  const [status, setStatus] = useState("idle");
+
+  const [completedSessions, setCompletedSessions] =
+    useState(0);
+
+  const [selectedTask, setSelectedTask] =
+    useState(null);
+
+  const [sessionVersion, setSessionVersion] =
+    useState(0);
+
+  const [error, setError] = useState("");
+
+  const [failedSession, setFailedSession] =
+    useState(null);
+
+  const [recording, setRecording] = useState(false);
+
+  const endTimeRef = useRef(null);
+
+  const sessionRef = useRef(null);
+
+  const completionLock = useRef(false);
+
+  const recordingLock = useRef(false);
+
+  const totalSeconds = getModeDuration(
+    mode,
+    settings
+  );
+
+  async function recordSession(payload) {
+    if (recordingLock.current) return;
+
+    recordingLock.current = true;
+
+    setRecording(true);
+    setError("");
+
+    try {
+      await createFocusSession(payload);
+
+      setFailedSession(null);
+
+      setSessionVersion(
+        (previous) => previous + 1
+      );
+    } catch (error) {
+      setFailedSession(payload);
+
+      setError(
+        error.message ||
+        "Unable to record focus session"
+      );
+    } finally {
+      recordingLock.current = false;
+      setRecording(false);
+    }
+  }
+
+  async function completeTimer() {
+    if (completionLock.current) return;
+
+    completionLock.current = true;
+
+    endTimeRef.current = null;
+
+    setRemaining(0);
+    setStatus("completed");
+
+    if (mode === "focus" && sessionRef.current) {
+      setCompletedSessions(
+        (previous) => previous + 1
+      );
+
+      await recordSession({
+        ...sessionRef.current,
+
+        date: getLocalDate(),
+      });
+    }
+  }
+
+  useEffect(() => {
+    if (status !== "running") return;
+
+    function tick() {
+      if (endTimeRef.current === null) return;
+
+      const seconds = getRemainingSeconds(
+        endTimeRef.current
+      );
+
+      setRemaining(seconds);
+
+      if (seconds === 0) {
+        completeTimer();
+      }
+    }
+
+    const interval = setInterval(tick, 250);
+
+    document.addEventListener(
+      "visibilitychange",
+      tick
+    );
+
+    tick();
+
+    return () => {
+      clearInterval(interval);
+
+      document.removeEventListener(
+        "visibilitychange",
+        tick
+      );
+    };
+  }, [status, mode]);
+
+  function startTimer() {
+    if (
+      status === "running" ||
+      status === "completed" ||
+      recordingLock.current ||
+      failedSession ||
+      remaining <= 0
+    ) {
+      return;
+    }
+
+    if (status === "idle") {
+      completionLock.current = false;
+
+      if (mode === "focus") {
+        sessionRef.current = {
+          focusSessionId: crypto.randomUUID(),
+
+          title:
+            selectedTask?.title ||
+            "Focus Session",
+
+          taskId: selectedTask?.id ?? null,
+
+          category:
+            selectedTask?.category ||
+            "other",
+
+          durationMinutes:
+            settings.focusDuration,
+        };
+      }
+    }
+
+    endTimeRef.current =
+      Date.now() + remaining * 1000;
+
+    setStatus("running");
+  }
+
+  function pauseTimer() {
+    if (status !== "running") return;
+
+    const seconds = getRemainingSeconds(
+      endTimeRef.current
+    );
+
+    if (seconds === 0) {
+      completeTimer();
+      return;
+    }
+
+    setRemaining(seconds);
+
+    endTimeRef.current = null;
+
+    setStatus("paused");
+  }
+
+  function resetTimer() {
+    if (
+      recordingLock.current ||
+      failedSession
+    ) return;
+
+    endTimeRef.current = null;
+    sessionRef.current = null;
+    completionLock.current = false;
+
+    setRemaining(
+      getModeDuration(mode, settings)
+    );
+
+    setStatus("idle");
+    setError("");
+  }
+
+  function changeMode(nextMode) {
+    if (
+      !focusModes.some(
+        (item) => item.value === nextMode
+      ) ||
+      status === "running" ||
+      status === "paused" ||
+      recordingLock.current ||
+      failedSession
+    ) {
+      return;
+    }
+
+    endTimeRef.current = null;
+    sessionRef.current = null;
+    completionLock.current = false;
+
+    setMode(nextMode);
+
+    setRemaining(
+      getModeDuration(nextMode, settings)
+    );
+
+    setStatus("idle");
+  }
+
+  function nextSession() {
+    if (status !== "completed") return;
+
+    if (mode === "focus") {
+      const longBreakRequired =
+        completedSessions > 0 &&
+        completedSessions %
+          settings.sessionsBeforeLongBreak === 0;
+
+      changeMode(
+        longBreakRequired
+          ? "long_break"
+          : "short_break"
+      );
+    } else {
+      changeMode("focus");
+    }
+  }
+
+  function updateSettings(payload) {
+    if (
+      status === "running" ||
+      status === "paused" ||
+      recordingLock.current ||
+      failedSession
+    ) {
+      throw new Error(
+        "Finish or reset the current session first"
+      );
+    }
+
+    const normalized = {
+      focusDuration: Number(
+        payload.focusDuration
+      ),
+
+      shortBreakDuration: Number(
+        payload.shortBreakDuration
+      ),
+
+      longBreakDuration: Number(
+        payload.longBreakDuration
+      ),
+
+      sessionsBeforeLongBreak: Number(
+        payload.sessionsBeforeLongBreak
+      ),
+    };
+
+    validateFocusSettings(normalized);
+
+    setSettings(normalized);
+
+    setRemaining(
+      getModeDuration(mode, normalized)
+    );
+
+    setStatus("idle");
+
+    sessionRef.current = null;
+    completionLock.current = false;
+  }
+
+  function selectTask(task) {
+    if (status !== "idle") return;
+
+    setSelectedTask(task);
+  }
+
+  function retryRecording() {
+    if (failedSession) {
+      return recordSession(failedSession);
+    }
+  }
+
+  const value = {
+    settings,
+    mode,
+    status,
+    remaining,
+    totalSeconds,
+    completedSessions,
+    selectedTask,
+    sessionVersion,
+    error,
+    recording,
+    failedSession,
+
+    startTimer,
+    pauseTimer,
+    resetTimer,
+    changeMode,
+    nextSession,
+    updateSettings,
+    selectTask,
+    retryRecording,
+  };
+
+  return (
+    <FocusTimerContext.Provider value={value}>
+      {children}
+    </FocusTimerContext.Provider>
+  );
+}
+
+export default FocusTimerProvider;
+
+========== src/services/studyPlannerService.js ==========
+
+import {
+  calculatePriorityScore,
+  validatePlannerSettings,
+  timeToMinutes,
+  minutesToTime,
+} from "../utils/plannerUtils";
+
+function positiveMinutes(value, fallback) {
+  const minutes = Number(value);
+
+  return Number.isFinite(minutes) && minutes > 0
+    ? Math.max(1, Math.round(minutes))
+    : fallback;
+}
+
+function getSubjectName(subjects, subjectId) {
+  const subject = subjects.find(
+    (item) => item.id === subjectId
+  );
+
+  return (
+    subject?.name ||
+    subject?.title ||
+    "Subject"
+  );
+}
+
+function buildActivities(
+  productivity,
+  academic,
+  settings
+) {
+  const activities = [];
+
+  const subjects = academic?.subjects || [];
+
+  // 1. Pending tasks
+
+  if (settings.includeTasks) {
+    (productivity.tasks || [])
+      .filter((task) => task.status !== "completed")
+      .forEach((task) => {
+        activities.push({
+          id: `task-${task.id}`,
+          sourceId: task.id,
+          source: "task",
+          title: task.title,
+          category: task.category || "other",
+          priority: task.priority || "medium",
+          deadline: task.dueDate || null,
+          importance:
+            task.category === "academic" ? 10 : 5,
+          estimatedMinutes: positiveMinutes(
+            task.estimatedMinutes,
+            60
+          ),
+          reason: "Pending productivity task",
+        });
+      });
+  }
+
+  // 2. Upcoming exams
+
+  if (settings.includeExams) {
+    (academic?.exams || [])
+      .filter((exam) => {
+        const date = exam.date || exam.examDate;
+
+        return (
+          date &&
+          date >= settings.date &&
+          exam.status !== "completed" &&
+          exam.status !== "cancelled"
+        );
+      })
+      .forEach((exam) => {
+        const subjectName = getSubjectName(
+          subjects,
+          exam.subjectId
+        );
+
+        const rawPreparation =
+          exam.preparation ??
+          exam.preparationProgress ??
+          exam.preparationPercentage;
+
+        const preparation =
+          rawPreparation == null
+            ? null
+            : Number(rawPreparation);
+
+        const preparationBonus =
+          preparation !== null &&
+          Number.isFinite(preparation)
+            ? Math.round(
+                Math.max(
+                  0,
+                  Math.min(100, 100 - preparation)
+                ) * 0.15
+              )
+            : 0;
+
+        activities.push({
+          id: `exam-${exam.id}`,
+          sourceId: exam.id,
+          source: "exam",
+          title: `${subjectName} Exam Preparation`,
+          category: "academic",
+          priority: "high",
+          deadline: exam.date || exam.examDate,
+          importance: 20,
+          preparationBonus,
+          estimatedMinutes: 120,
+          reason: "Upcoming examination",
+        });
+      });
+  }
+
+  // 3. Pending assignments
+
+  if (settings.includeAssignments) {
+    (academic?.assignments || [])
+      .filter(
+        (assignment) =>
+          ![
+            "submitted",
+            "graded",
+            "completed",
+            "cancelled",
+          ].includes(assignment.status)
+      )
+      .forEach((assignment) => {
+        activities.push({
+          id: `assignment-${assignment.id}`,
+          sourceId: assignment.id,
+          source: "assignment",
+          title: assignment.title,
+          category: "academic",
+          priority: assignment.priority || "medium",
+          deadline:
+            assignment.dueDate ||
+            assignment.deadline ||
+            null,
+          importance: 15,
+          estimatedMinutes: positiveMinutes(
+            assignment.estimatedMinutes,
+            90
+          ),
+          reason: "Pending academic assignment",
+        });
+      });
+  }
+
+  // 4. Subject revision
+
+  if (settings.includeRevision) {
+    subjects.forEach((subject) => {
+      const total = Number(subject.totalClasses);
+      const attended = Number(subject.attendedClasses);
+
+      const attendance =
+        total > 0 && Number.isFinite(attended)
+          ? attended / total * 100
+          : null;
+
+      const attendanceTarget =
+        academic?.attendanceTarget || 75;
+
+      const marks = (academic?.marks || []).filter(
+        (mark) => mark.subjectId === subject.id
+      );
+
+      let obtained = 0;
+      let maximum = 0;
+
+      marks.forEach((mark) => {
+        const score = Number(
+          mark.marksObtained ??
+          mark.obtainedMarks ??
+          mark.obtained
+        );
+
+        const max = Number(
+          mark.maxMarks ??
+          mark.totalMarks ??
+          mark.maximumMarks
+        );
+
+        if (
+          Number.isFinite(score) &&
+          Number.isFinite(max) &&
+          max > 0 &&
+          score >= 0 &&
+          score <= max
+        ) {
+          obtained += score;
+          maximum += max;
+        }
+      });
+
+      const performance =
+        maximum > 0
+          ? obtained / maximum * 100
+          : null;
+
+      const lowAttendance =
+        attendance !== null &&
+        attendance < attendanceTarget;
+
+      const weakPerformance =
+        performance !== null &&
+        performance < 60;
+
+      if (!lowAttendance && !weakPerformance) {
+        return;
+      }
+
+      activities.push({
+        id: `revision-${subject.id}`,
+        sourceId: subject.id,
+        source: "revision",
+        title: `${subject.name || subject.title || "Subject"} Revision`,
+        category: "academic",
+        priority: "medium",
+        deadline: null,
+        importance: 15,
+        attendanceBonus: lowAttendance ? 10 : 0,
+        performanceBonus: weakPerformance ? 15 : 0,
+        estimatedMinutes: 60,
+        reason: weakPerformance
+          ? "Improve subject performance"
+          : "Catch up on potentially missed material",
+      });
+    });
+  }
+
+  return activities.map((activity) => ({
+    ...activity,
+    score: calculatePriorityScore(
+      activity,
+      settings
+    ),
+    remainingMinutes: activity.estimatedMinutes,
+  }));
+}
+
+export function generateStudyPlan(
+  productivity,
+  academic,
+  settings
+) {
+  validatePlannerSettings(settings);
+
+  const activities = buildActivities(
+    productivity,
+    academic,
+    settings
+  ).sort((a, b) => b.score - a.score);
+
+  const availableMinutes = Math.round(
+    Number(settings.availableHours) * 60
+  );
+
+  const blockMinutes = Number(settings.blockMinutes);
+  const breakMinutes = Number(settings.breakMinutes);
+
+  const start = timeToMinutes(settings.startTime);
+  const end = start + availableMinutes;
+
+  let cursor = start;
+  let blockId = 1;
+
+  const blocks = [];
+
+  while (cursor < end) {
+    const activity = activities.find(
+      (item) => item.remainingMinutes > 0
+    );
+
+    if (!activity) break;
+
+    // Add a break before every subsequent study block.
+
+    if (blocks.length > 0) {
+      if (end - cursor <= breakMinutes) {
+        break;
+      }
+
+      blocks.push({
+        id: blockId++,
+        type: "break",
+        title: "Short Break",
+        startTime: minutesToTime(cursor),
+        endTime: minutesToTime(
+          cursor + breakMinutes
+        ),
+        durationMinutes: breakMinutes,
+      });
+
+      cursor += breakMinutes;
+    }
+
+    const duration = Math.min(
+      blockMinutes,
+      activity.remainingMinutes,
+      end - cursor
+    );
+
+    if (duration <= 0) break;
+
+    blocks.push({
+      id: blockId++,
+      type: "study",
+      title: activity.title,
+      source: activity.source,
+      sourceId: activity.sourceId,
+      category: activity.category,
+      priority: activity.priority,
+      score: activity.score,
+      reason: activity.reason,
+      startTime: minutesToTime(cursor),
+      endTime: minutesToTime(cursor + duration),
+      durationMinutes: duration,
+      completed: false,
+      completedAt: null,
+    });
+
+    cursor += duration;
+
+    activity.remainingMinutes -= duration;
+  }
+
+  return {
+    date: settings.date,
+    settings: { ...settings },
+    availableMinutes,
+    blocks,
+
+    unscheduled: activities
+      .filter(
+        (activity) => activity.remainingMinutes > 0
+      )
+      .map((activity) => ({
+        id: activity.id,
+        title: activity.title,
+        remainingMinutes: activity.remainingMinutes,
+        score: activity.score,
+      })),
+
+    generatedAt: new Date().toISOString(),
+  };
+}
+
+========== src/utils/productivityUtils.js ==========
+
+import { getLocalDate } from "./attendanceUtils";
+
+export function formatStudyDuration(minutes = 0) {
+  const hours = Math.floor(minutes / 60);
+  const remaining = minutes % 60;
+
+  if (hours === 0) return `${remaining}m`;
+  if (remaining === 0) return `${hours}h`;
+
+  return `${hours}h ${remaining}m`;
+}
+
+export function getTodayTasks(tasks = []) {
+  const today = getLocalDate();
+
+  return tasks.filter(
+    (task) =>
+      task.dueDate === today &&
+      task.status !== "completed"
+  );
+}
+
+export function getStudyStreak(sessions = []) {
+  const studyDates = new Set(
+    sessions
+      .filter((session) => session.durationMinutes > 0)
+      .map((session) => session.date)
+  );
+
+  const date = new Date();
+
+  if (!studyDates.has(getLocalDate(date))) {
+    date.setDate(date.getDate() - 1);
+  }
+
+  let streak = 0;
+
+  while (studyDates.has(getLocalDate(date))) {
+    streak++;
+    date.setDate(date.getDate() - 1);
+  }
+
+  return streak;
+}
+
+export function getWeeklyActivity(sessions = []) {
+  return Array.from({ length: 7 }, (_, index) => {
+    const date = new Date();
+
+    date.setDate(date.getDate() - (6 - index));
+
+    const dateString = getLocalDate(date);
+
+    const minutes = sessions
+      .filter((item) => item.date === dateString)
+      .reduce(
+        (sum, item) => sum + item.durationMinutes,
+        0
+      );
+
+    return {
+      date: dateString,
+      day: date.toLocaleDateString("en-IN", {
+        weekday: "short",
+      }),
+      minutes,
+      hours: Number((minutes / 60).toFixed(2)),
+    };
+  });
+}
+
+export function getGoalProgress(goal) {
+  const target = Number(
+    goal.targetValue ?? goal.target ?? 0
+  );
+
+  const current = Number(
+    goal.currentValue ?? goal.current ?? 0
+  );
+
+  if (target <= 0) return 0;
+
+  return Math.max(
+    0,
+    Math.min(100, (current / target) * 100)
+  );
+}
+
+export function getProductivityStatistics(data) {
+  const tasks = data.tasks ?? [];
+  const sessions = data.studySessions ?? [];
+  const goals = data.goals ?? [];
+
+  const today = getLocalDate();
+
+  const todayMinutes = sessions
+    .filter((session) => session.date === today)
+    .reduce(
+      (sum, session) => sum + session.durationMinutes,
+      0
+    );
+
+  const completedTasks = tasks.filter(
+    (task) => task.status === "completed"
+  ).length;
+
+  const weeklyActivity = getWeeklyActivity(sessions);
+
+  const weeklyMinutes = weeklyActivity.reduce(
+    (sum, item) => sum + item.minutes,
+    0
+  );
+
+  return {
+    totalTasks: tasks.length,
+
+    pendingTasks: tasks.length - completedTasks,
+
+    completedTasks,
+
+    completionRate: tasks.length
+      ? Math.round(completedTasks / tasks.length * 100)
+      : null,
+
+    todayMinutes,
+
+    weeklyMinutes,
+
+    streak: getStudyStreak(sessions),
+
+    activeGoals: goals.filter(
+      (goal) => goal.status === "active"
+    ).length,
+
+    weeklyActivity,
+  };
+}
+
+========== src/pages/productivity/ProductivityAnalytics.jsx ==========
+
+import { useState, useMemo } from "react";
+
+import {
+  ChartNoAxesCombined,
+} from "lucide-react";
+
+import useProductivity from "../../hooks/useProductivity";
+
+import Select from "../../components/ui/Select";
+
+import AnalyticsStats from "../../components/productivity/AnalyticsStats";
+
+import ProductivityScore from "../../components/productivity/ProductivityScore";
+
+import StudyActivityChart from "../../components/productivity/StudyActivityChart";
+
+import StudyHeatmap from "../../components/productivity/StudyHeatmap";
+
+import AnalyticsDistribution from "../../components/productivity/AnalyticsDistribution";
+
+import PerformanceBreakdown from "../../components/productivity/PerformanceBreakdown";
+
+import ProductivityInsights from "../../components/productivity/ProductivityInsights";
+
+import {
+  analyticsPeriods,
+} from "../../constants/productivityAnalyticsOptions";
+
+import {
+  getProductivityAnalytics,
+  generateProductivityInsights,
+} from "../../utils/productivityAnalyticsUtils";
+
+function ProductivityAnalytics() {
+  const { data } = useProductivity();
+
+  const [period, setPeriod] = useState("7");
+
+  const analytics = useMemo(
+    () => getProductivityAnalytics(
+      data || {},
+      Number(period)
+    ),
+    [data, period]
+  );
+
+  const insights = useMemo(
+    () => generateProductivityInsights(analytics),
+    [analytics]
+  );
+
+  return (
+    <div className="space-y-6 min-w-0">
+
+      {/* HEADER */}
+
+      <div className="flex flex-wrap items-center justify-between gap-4">
+
+        <div>
+
+          <h2 className="text-xl font-bold">
+            Productivity Analytics
+          </h2>
+
+          <p className="text-sm text-text-secondary mt-1">
+            Understand your habits and improve your performance.
+          </p>
+
+        </div>
+
+        <div className="w-44">
+
+          <Select
+            label="Time Period"
+            options={analyticsPeriods}
+            value={period}
+            onChange={(event) =>
+              setPeriod(event.target.value)
+            }
+          />
+
+        </div>
+
+      </div>
+
+      {/* BANNER */}
+
+      <div className="rounded-xl bg-gradient-to-r from-sidebar via-blue-900 to-primary p-6 text-white">
+
+        <div className="flex items-start gap-4">
+
+          <div className="p-3 rounded-xl bg-white/15">
+
+            <ChartNoAxesCombined size={28} />
+
+          </div>
+
+          <div>
+
+            <h3 className="text-xl font-bold text-white">
+              Turn your progress into insights.
+            </h3>
+
+            <p className="text-sm text-blue-100 mt-2">
+              Track your study habits, measure your
+              achievements and identify opportunities
+              for improvement.
+            </p>
+
+          </div>
+
+        </div>
+
+      </div>
+
+      {/* STATISTICS */}
+
+      <AnalyticsStats analytics={analytics} />
+
+      {/* STUDY ACTIVITY AND SCORE */}
+
+      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] gap-5">
+
+        <StudyActivityChart analytics={analytics} />
+
+        <ProductivityScore analytics={analytics} />
+
+      </div>
+
+      {/* STUDY HEATMAP */}
+
+      <StudyHeatmap heatmap={analytics.heatmap} />
+
+      {/* DISTRIBUTION AND PERFORMANCE */}
+
+      <div className="grid grid-cols-1 xl:grid-cols-2 gap-5">
+
+        <AnalyticsDistribution
+          distribution={analytics.distribution}
+        />
+
+        <PerformanceBreakdown
+          analytics={analytics}
+        />
+
+      </div>
+
+      {/* PERSONALIZED INSIGHTS */}
+
+      <ProductivityInsights insights={insights} />
+
+    </div>
+  );
+}
+
+export default ProductivityAnalytics;
+
+========== src/pages/productivity/StudyPlanner.jsx ==========
+
+import { useState } from "react";
+
+import {
+  Sparkles,
+  Save,
+  CalendarDays,
+  CircleCheck,
+} from "lucide-react";
+
+import useProductivity from "../../hooks/useProductivity";
+
+import {
+  getSemesters,
+  getAcademicData,
+} from "../../services/academicService";
+
+import {
+  generateStudyPlan,
+} from "../../services/studyPlannerService";
+
+import Card from "../../components/ui/Card";
+import Button from "../../components/ui/Button";
+import EmptyState from "../../components/ui/EmptyState";
+import ConfirmDialog from "../../components/ui/ConfirmDialog";
+
+import PlannerForm from "../../components/productivity/PlannerForm";
+import PlannerStats from "../../components/productivity/PlannerStats";
+import PlanTimeline from "../../components/productivity/PlanTimeline";
+import SavedPlans from "../../components/productivity/SavedPlans";
+
+function StudyPlanner() {
+  const {
+    data,
+    saving,
+    addStudyPlan,
+    changeStudyPlanBlock,
+    removeStudyPlan,
+  } = useProductivity();
+
+  const [draft, setDraft] = useState(null);
+
+  const [selectedId, setSelectedId] =
+    useState(null);
+
+  const [generating, setGenerating] =
+    useState(false);
+
+  const [deleting, setDeleting] =
+    useState(null);
+
+  const [deleteError, setDeleteError] =
+    useState("");
+
+  const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
+  const [warning, setWarning] = useState("");
+
+  const plans = data.studyPlans || [];
+
+  const selectedPlan = plans.find(
+    (plan) => plan.id === selectedId
+  );
+
+  const displayedPlan = draft || selectedPlan;
+
+  async function handleGenerate(settings) {
+    setGenerating(true);
+    setError("");
+    setSuccess("");
+    setWarning("");
+
+    try {
+      let academic = {};
+
+      const needsAcademicData =
+        settings.includeExams ||
+        settings.includeAssignments ||
+        settings.includeRevision;
+
+      if (needsAcademicData) {
+        try {
+          const semesters = await getSemesters();
+
+          const activeSemester = semesters.find(
+            (semester) =>
+              semester.status === "active" ||
+              semester.isActive === true
+          );
+
+          if (activeSemester) {
+            academic = await getAcademicData(
+              activeSemester.id
+            );
+          } else {
+            setWarning(
+              "No active semester found. Academic activities were excluded."
+            );
+          }
+        } catch {
+          setWarning(
+            "Academic data could not be loaded. The plan uses available productivity tasks only."
+          );
+        }
+      }
+
+      const generated = generateStudyPlan(
+        data,
+        academic,
+        settings
+      );
+
+      setDraft(generated);
+      setSelectedId(null);
+
+      if (!generated.blocks.length) {
+        setWarning(
+          "No eligible activities were available for this plan."
+        );
+      } else {
+        setSuccess(
+          "Study plan generated successfully"
+        );
+      }
+    } catch (error) {
+      setError(error.message);
+    } finally {
+      setGenerating(false);
+    }
+  }
+
+  async function handleSave() {
+    if (!draft) return;
+
+    setError("");
+    setSuccess("");
+
+    try {
+      const saved = await addStudyPlan(draft);
+
+      setSelectedId(saved.id);
+      setDraft(null);
+
+      setSuccess("Study plan saved successfully");
+    } catch (error) {
+      setError(error.message);
+    }
+  }
+
+  async function handleToggle(
+    blockId,
+    completed
+  ) {
+    if (!selectedPlan) return;
+
+    setError("");
+    setSuccess("");
+
+    try {
+      await changeStudyPlanBlock(
+        selectedPlan.id,
+        blockId,
+        completed
+      );
+    } catch (error) {
+      setError(error.message);
+    }
+  }
+
+  async function handleDelete() {
+    if (!deleting) return;
+
+    try {
+      setDeleteError("");
+
+      await removeStudyPlan(deleting.id);
+
+      if (selectedId === deleting.id) {
+        setSelectedId(null);
+      }
+
+      setDeleting(null);
+
+      setSuccess("Study plan deleted successfully");
+    } catch (error) {
+      setDeleteError(error.message);
+    }
+  }
+
+  function handleSelect(planId) {
+    setDraft(null);
+    setSelectedId(planId);
+    setError("");
+    setSuccess("");
+    setWarning("");
+  }
+
+  return (
+    <div className="space-y-6 min-w-0">
+
+      {/* HEADER */}
+
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h2 className="text-xl font-bold">
+            Intelligent Study Planner
+          </h2>
+
+          <p className="text-sm text-text-secondary mt-1">
+            Build a personalized schedule based on your workload.
+          </p>
+        </div>
+
+        {draft && (
+          <Button
+            icon={Save}
+            disabled={
+              saving ||
+              generating ||
+              !draft.blocks.length
+            }
+            onClick={handleSave}
+          >
+            Save Study Plan
+          </Button>
+        )}
+      </div>
+
+      {/* BANNER */}
+
+      <div className="rounded-xl bg-gradient-to-r from-sidebar via-blue-900 to-primary p-6 text-white">
+        <div className="flex items-start gap-4">
+          <div className="rounded-xl bg-white/15 p-3">
+            <Sparkles size={26} />
+          </div>
+
+          <div>
+            <h3 className="text-xl font-bold text-white">
+              Study smarter, not harder.
+            </h3>
+
+            <p className="text-sm text-blue-100 mt-2">
+              Generate a priority-based study schedule
+              using your tasks, exams, assignments
+              and academic performance.
+            </p>
+          </div>
+        </div>
+      </div>
+
+      {/* FEEDBACK */}
+
+      {success && (
+        <div
+          role="status"
+          className="flex items-center gap-2 bg-success-light text-success rounded-xl p-4 text-sm"
+        >
+          <CircleCheck size={18} />
+          {success}
+        </div>
+      )}
+
+      {warning && (
+        <div
+          role="status"
+          className="bg-warning-light text-warning rounded-xl p-4 text-sm"
+        >
+          {warning}
+        </div>
+      )}
+
+      {error && (
+        <div
+          role="alert"
+          className="bg-danger-light text-danger rounded-xl p-4 text-sm"
+        >
+          {error}
+        </div>
+      )}
+
+      {/* STATISTICS */}
+
+      {displayedPlan && (
+        <PlannerStats plan={displayedPlan} />
+      )}
+
+      {/* PLANNER WORKSPACE */}
+
+      <div className="grid grid-cols-1 xl:grid-cols-[320px_minmax(0,1fr)] gap-5 items-start">
+
+        <PlannerForm
+          onGenerate={handleGenerate}
+          generating={generating || saving}
+        />
+
+        <div className="min-w-0">
+          {displayedPlan ? (
+            <div className="space-y-4">
+              {draft && (
+                <p className="text-sm text-text-secondary">
+                  Plan preview. Save it to track completion.
+                </p>
+              )}
+
+              <PlanTimeline
+                plan={displayedPlan}
+                saving={saving}
+                onToggle={
+                  draft ? undefined : handleToggle
+                }
+              />
+            </div>
+          ) : (
+            <Card>
+              <EmptyState
+                icon={Sparkles}
+                title="Your study plan will appear here"
+                description="Configure your preferences and generate a personalized study schedule."
+              />
+            </Card>
+          )}
+        </div>
+      </div>
+
+      {/* SAVED PLANS */}
+
+      <SavedPlans
+        plans={plans}
+        selectedId={selectedId}
+        saving={saving || generating}
+        onSelect={handleSelect}
+        onDelete={(plan) => {
+          setDeleteError("");
+          setDeleting(plan);
+        }}
+      />
+
+      {/* DELETE CONFIRMATION */}
+
+      <ConfirmDialog
+        open={Boolean(deleting)}
+        title="Delete Study Plan"
+        message={`Delete the study plan for ${deleting?.date || ""}?`}
+        loading={saving}
+        error={deleteError}
+        onClose={() => setDeleting(null)}
+        onConfirm={handleDelete}
+      />
+
+    </div>
+  );
+}
+
+export default StudyPlanner;
+
+========== src/pages/productivity/Goals.jsx ==========
+
+import { useState } from "react";
+import { useSearchParams } from "react-router-dom";
+
+import {
+  Plus,
+  Target,
+  CircleCheck,
+  TriangleAlert,
+} from "lucide-react";
+
+import useProductivity from "../../hooks/useProductivity";
+
+import Card from "../../components/ui/Card";
+import Button from "../../components/ui/Button";
+import Modal from "../../components/ui/Modal";
+import EmptyState from "../../components/ui/EmptyState";
+import ConfirmDialog from "../../components/ui/ConfirmDialog";
+
+import GoalStats from "../../components/productivity/GoalStats";
+import GoalCard from "../../components/productivity/GoalCard";
+import GoalForm from "../../components/productivity/GoalForm";
+import GoalProgressForm from "../../components/productivity/GoalProgressForm";
+import GoalFilters from "../../components/productivity/GoalFilters";
+import GoalDistribution from "../../components/productivity/GoalDistribution";
+
+import {
+  getGoalStatistics,
+  filterGoals,
+  sortGoals,
+} from "../../utils/goalUtils";
+
+const initialFilters = {
+  search: "",
+  category: "all",
+  period: "all",
+  status: "all",
+};
+
+function Goals() {
+  const {
+    data,
+    saving,
+    addGoal,
+    editGoal,
+    removeGoal,
+    changeGoalProgress,
+  } = useProductivity();
+
+  const [searchParams, setSearchParams] =
+    useSearchParams();
+
+  const [filters, setFilters] =
+    useState(initialFilters);
+
+  const [editingGoal, setEditingGoal] =
+    useState(null);
+
+  const [deletingGoal, setDeletingGoal] =
+    useState(null);
+
+  const [progressGoal, setProgressGoal] =
+    useState(null);
+
+  const [deleteError, setDeleteError] =
+    useState("");
+
+  const [successMessage, setSuccessMessage] =
+    useState("");
+
+  const goals = data.goals ?? [];
+
+  const statistics = getGoalStatistics(goals);
+
+  const visibleGoals = sortGoals(
+    filterGoals(goals, filters)
+  );
+
+  const isAdding =
+    searchParams.get("action") === "add-goal";
+
+  const formOpen =
+    isAdding || Boolean(editingGoal);
+
+  function openAddGoal() {
+    setEditingGoal(null);
+    setSuccessMessage("");
+
+    const params = new URLSearchParams(searchParams);
+
+    params.set("action", "add-goal");
+
+    setSearchParams(params);
+  }
+
+  function closeForm() {
+    setEditingGoal(null);
+
+    const params = new URLSearchParams(searchParams);
+
+    params.delete("action");
+
+    setSearchParams(params, { replace: true });
+  }
+
+  function openEditGoal(goal) {
+    setEditingGoal(goal);
+    setSuccessMessage("");
+
+    const params = new URLSearchParams(searchParams);
+
+    params.delete("action");
+
+    setSearchParams(params, { replace: true });
+  }
+
+  function openDeleteGoal(goal) {
+    setDeleteError("");
+    setSuccessMessage("");
+    setDeletingGoal(goal);
+  }
+
+  async function handleSave(payload) {
+    if (editingGoal) {
+      await editGoal(editingGoal.id, payload);
+
+      setSuccessMessage(
+        "Goal updated successfully"
+      );
+    } else {
+      await addGoal(payload);
+
+      setSuccessMessage(
+        "Goal created successfully"
+      );
+    }
+
+    closeForm();
+  }
+
+  async function handleProgress(value) {
+    if (!progressGoal) return;
+
+    await changeGoalProgress(
+      progressGoal.id,
+      value
+    );
+
+    setSuccessMessage(
+      value >= progressGoal.targetValue
+        ? "Congratulations! You achieved your goal."
+        : "Goal progress updated successfully"
+    );
+
+    setProgressGoal(null);
+  }
+
+  async function handleDelete() {
+    if (!deletingGoal) return;
+
+    try {
+      setDeleteError("");
+
+      await removeGoal(deletingGoal.id);
+
+      setDeletingGoal(null);
+
+      setSuccessMessage(
+        "Goal deleted successfully"
+      );
+    } catch (error) {
+      setDeleteError(error.message);
+    }
+  }
+
+  return (
+    <div className="space-y-6 min-w-0">
+
+      {/* HEADER */}
+
+      <div className="flex flex-wrap items-center justify-between gap-4">
+
+        <div>
+
+          <h2 className="text-xl font-bold">
+            My Goals
+          </h2>
+
+          <p className="text-sm text-text-secondary mt-1">
+            Set meaningful goals and track your progress.
+          </p>
+
+        </div>
+
+        <Button
+          icon={Plus}
+          disabled={saving}
+          onClick={openAddGoal}
+        >
+          New Goal
+        </Button>
+
+      </div>
+
+      {/* SUCCESS MESSAGE */}
+
+      {successMessage && (
+
+        <div
+          role="status"
+          className="flex items-center gap-2 bg-success-light text-success rounded-xl p-4 text-sm"
+        >
+
+          <CircleCheck size={18} />
+
+          {successMessage}
+
+        </div>
+
+      )}
+
+      {/* STATISTICS */}
+
+      <GoalStats statistics={statistics} />
+
+      {/* OVERDUE ALERT */}
+
+      {statistics.overdue > 0 && (
+
+        <div className="flex flex-wrap items-center gap-3 bg-danger-light text-danger rounded-xl p-4">
+
+          <TriangleAlert size={22} />
+
+          <div className="flex-1">
+
+            <p className="font-semibold text-sm">
+
+              {statistics.overdue} overdue goal(s)
+
+            </p>
+
+            <p className="text-xs mt-1">
+              Review your deadlines and update your progress.
+            </p>
+
+          </div>
+
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() =>
+              setFilters({
+                ...initialFilters,
+                status: "overdue",
+              })
+            }
+          >
+            View Overdue
+          </Button>
+
+        </div>
+
+      )}
+
+      {/* GOAL ANALYTICS */}
+
+      <GoalDistribution statistics={statistics} />
+
+      {/* FILTERS */}
+
+      <GoalFilters
+        filters={filters}
+        onChange={setFilters}
+      />
+
+      <div className="flex items-center justify-between">
+
+        <p className="text-sm text-text-secondary">
+          Showing {visibleGoals.length} of {goals.length} goals
+        </p>
+
+        <button
+          type="button"
+          className="text-sm font-medium text-primary"
+          onClick={() => setFilters(initialFilters)}
+        >
+          Reset Filters
+        </button>
+
+      </div>
+
+      {/* GOAL GRID */}
+
+      {visibleGoals.length === 0 ? (
+
+        <Card>
+
+          <EmptyState
+            icon={Target}
+            title="No goals found"
+            description="Create a new goal or change your filters."
+            actionLabel="Create Goal"
+            onAction={openAddGoal}
+          />
+
+        </Card>
+
+      ) : (
+
+        <div className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-3 gap-5">
+
+          {visibleGoals.map((goal) => (
+
+            <GoalCard
+              key={goal.id}
+              goal={goal}
+              saving={saving}
+              onEdit={openEditGoal}
+              onDelete={openDeleteGoal}
+              onUpdateProgress={(goal) => {
+                setSuccessMessage("");
+                setProgressGoal(goal);
+              }}
+            />
+
+          ))}
+
+        </div>
+
+      )}
+
+      {/* CREATE / EDIT MODAL */}
+
+      <Modal
+        open={formOpen}
+        busy={saving}
+        onClose={closeForm}
+        title={editingGoal ? "Edit Goal" : "Create New Goal"}
+        description="Define a measurable personal target."
+      >
+
+        {formOpen && (
+
+          <GoalForm
+            key={editingGoal?.id ?? "new"}
+            goal={editingGoal}
+            saving={saving}
+            onSubmit={handleSave}
+            onCancel={closeForm}
+          />
+
+        )}
+
+      </Modal>
+
+      {/* PROGRESS MODAL */}
+
+      <Modal
+        open={Boolean(progressGoal)}
+        busy={saving}
+        onClose={() => setProgressGoal(null)}
+        title="Update Goal Progress"
+        description="Record your latest achievement."
+      >
+
+        {progressGoal && (
+
+          <GoalProgressForm
+            key={progressGoal.id}
+            goal={progressGoal}
+            saving={saving}
+            onSubmit={handleProgress}
+            onCancel={() => setProgressGoal(null)}
+          />
+
+        )}
+
+      </Modal>
+
+      {/* DELETE CONFIRMATION */}
+
+      <ConfirmDialog
+        open={Boolean(deletingGoal)}
+        title="Delete Goal"
+        message={`Delete "${deletingGoal?.title ?? ""}" permanently?`}
+        loading={saving}
+        error={deleteError}
+        onClose={() => setDeletingGoal(null)}
+        onConfirm={handleDelete}
+      />
+
+    </div>
+  );
+}
+
+export default Goals;
+
+========== src/pages/productivity/Reminders.jsx ==========
+
+import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
+
+import {
+  Plus,
+  Bell,
+  BellRing,
+  CircleCheck,
+} from "lucide-react";
+
+import useProductivity from "../../hooks/useProductivity";
+
+import Card from "../../components/ui/Card";
+import Button from "../../components/ui/Button";
+import Modal from "../../components/ui/Modal";
+import EmptyState from "../../components/ui/EmptyState";
+import ConfirmDialog from "../../components/ui/ConfirmDialog";
+
+import ReminderStats from "../../components/productivity/ReminderStats";
+import ReminderCard from "../../components/productivity/ReminderCard";
+import ReminderForm from "../../components/productivity/ReminderForm";
+import ReminderFilters from "../../components/productivity/ReminderFilters";
+
+import {
+  getReminderStatistics,
+  filterReminders,
+  sortReminders,
+} from "../../utils/reminderUtils";
+
+const initialFilters = {
+  search: "",
+  category: "all",
+  priority: "all",
+  status: "all",
+};
+
+function Reminders() {
+  const {
+    data,
+    saving,
+    addReminder,
+    editReminder,
+    removeReminder,
+    changeReminderStatus,
+    postponeReminder,
+  } = useProductivity();
+
+  const [searchParams, setSearchParams] =
+    useSearchParams();
+
+  const [filters, setFilters] =
+    useState(initialFilters);
+
+  const [editing, setEditing] =
+    useState(null);
+
+  const [deleting, setDeleting] =
+    useState(null);
+
+  const [error, setError] =
+    useState("");
+
+  const [deleteError, setDeleteError] =
+    useState("");
+
+  const [success, setSuccess] =
+    useState("");
+
+  const [now, setNow] =
+    useState(() => new Date());
+
+  useEffect(() => {
+    const interval = setInterval(
+      () => setNow(new Date()),
+      10000
+    );
+
+    return () => clearInterval(interval);
+  }, []);
+
+  const reminders = data.reminders ?? [];
+
+  const statistics = getReminderStatistics(
+    reminders,
+    now
+  );
+
+  const visibleReminders = sortReminders(
+    filterReminders(reminders, filters, now)
+  );
+
+  const isAdding =
+    searchParams.get("action") === "add-reminder";
+
+  const formOpen = isAdding || Boolean(editing);
+
+  function openAdd() {
+    setEditing(null);
+    setError("");
+    setSuccess("");
+
+    const params = new URLSearchParams(searchParams);
+
+    params.set("action", "add-reminder");
+
+    setSearchParams(params);
+  }
+
+  function closeForm() {
+    setEditing(null);
+
+    const params = new URLSearchParams(searchParams);
+
+    params.delete("action");
+
+    setSearchParams(params, { replace: true });
+  }
+
+  function openEdit(reminder) {
+    setError("");
+    setSuccess("");
+    setEditing(reminder);
+
+    const params = new URLSearchParams(searchParams);
+
+    params.delete("action");
+
+    setSearchParams(params, { replace: true });
+  }
+
+  async function handleSave(payload) {
+    if (editing) {
+      await editReminder(editing.id, payload);
+      setSuccess("Reminder updated successfully");
+    } else {
+      await addReminder(payload);
+      setSuccess("Reminder created successfully");
+    }
+
+    setNow(new Date());
+    closeForm();
+  }
+
+  async function handleStatusChange(id, status) {
+    setError("");
+    setSuccess("");
+
+    try {
+      await changeReminderStatus(id, status);
+
+      setSuccess(
+        status === "completed"
+          ? "Reminder completed"
+          : "Reminder reopened"
+      );
+
+      setNow(new Date());
+    } catch (error) {
+      setError(error.message);
+    }
+  }
+
+  async function handleSnooze(id, minutes) {
+    setError("");
+    setSuccess("");
+
+    try {
+      await postponeReminder(id, minutes);
+
+      setSuccess(
+        `Reminder postponed by ${minutes} minutes`
+      );
+
+      setNow(new Date());
+
+      return true;
+    } catch (error) {
+      setError(error.message);
+
+      return false;
+    }
+  }
+
+  async function handleDelete() {
+    if (!deleting) return;
+
+    try {
+      setDeleteError("");
+
+      await removeReminder(deleting.id);
+
+      setDeleting(null);
+
+      setSuccess(
+        "Reminder deleted successfully"
+      );
+    } catch (error) {
+      setDeleteError(error.message);
+    }
+  }
+
+  return (
+    <div className="space-y-6 min-w-0">
+
+      {/* HEADER */}
+
+      <div className="flex flex-wrap items-center justify-between gap-4">
+
+        <div>
+
+          <h2 className="text-xl font-bold">
+            Reminders
+          </h2>
+
+          <p className="text-sm text-text-secondary mt-1">
+            Never miss an important deadline.
+          </p>
+
+        </div>
+
+        <Button
+          icon={Plus}
+          disabled={saving}
+          onClick={openAdd}
+        >
+          New Reminder
+        </Button>
+
+      </div>
+
+      {/* FEEDBACK */}
+
+      {success && (
+
+        <div
+          role="status"
+          className="flex items-center gap-2 bg-success-light text-success rounded-xl p-4 text-sm"
+        >
+
+          <CircleCheck size={18} />
+
+          {success}
+
+        </div>
+
+      )}
+
+      {error && (
+
+        <div
+          role="alert"
+          className="bg-danger-light text-danger rounded-xl p-4 text-sm"
+        >
+          {error}
+        </div>
+
+      )}
+
+      {/* STATISTICS */}
+
+      <ReminderStats statistics={statistics} />
+
+      {/* OVERDUE ALERT */}
+
+      {statistics.overdue > 0 && (
+
+        <div className="flex flex-wrap items-center gap-3 bg-danger-light text-danger rounded-xl p-4">
+
+          <BellRing size={22} />
+
+          <div className="flex-1">
+
+            <p className="font-semibold text-sm">
+              {statistics.overdue} overdue reminder(s)
+            </p>
+
+            <p className="text-xs mt-1">
+              Complete or reschedule your missed reminders.
+            </p>
+
+          </div>
+
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() =>
+              setFilters({
+                ...initialFilters,
+                status: "overdue",
+              })
+            }
+          >
+            View Overdue
+          </Button>
+
+        </div>
+
+      )}
+
+      {/* FILTERS */}
+
+      <ReminderFilters
+        filters={filters}
+        onChange={setFilters}
+      />
+
+      <div className="flex items-center justify-between">
+
+        <p className="text-sm text-text-secondary">
+          Showing {visibleReminders.length} of {reminders.length} reminders
+        </p>
+
+        <button
+          type="button"
+          onClick={() => setFilters(initialFilters)}
+          className="text-sm text-primary font-medium"
+        >
+          Reset Filters
+        </button>
+
+      </div>
+
+      {/* REMINDER LIST */}
+
+      {visibleReminders.length === 0 ? (
+
+        <Card>
+
+          <EmptyState
+            icon={Bell}
+            title="No reminders found"
+            description="Create a reminder or change your filters."
+            actionLabel="Create Reminder"
+            onAction={openAdd}
+          />
+
+        </Card>
+
+      ) : (
+
+        <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+
+          {visibleReminders.map((reminder) => (
+
+            <ReminderCard
+              key={reminder.id}
+              reminder={reminder}
+              now={now}
+              saving={saving}
+              onEdit={openEdit}
+              onDelete={(reminder) => {
+                setDeleteError("");
+                setError("");
+                setSuccess("");
+                setDeleting(reminder);
+              }}
+              onStatusChange={handleStatusChange}
+              onSnooze={handleSnooze}
+            />
+
+          ))}
+
+        </div>
+
+      )}
+
+      {/* CREATE / EDIT MODAL */}
+
+      <Modal
+        open={formOpen}
+        busy={saving}
+        onClose={closeForm}
+        title={
+          editing
+            ? "Edit Reminder"
+            : "Create New Reminder"
+        }
+        description="Schedule an important activity."
+      >
+
+        {formOpen && (
+
+          <ReminderForm
+            key={editing?.id ?? "new"}
+            reminder={editing}
+            saving={saving}
+            onSubmit={handleSave}
+            onCancel={closeForm}
+          />
+
+        )}
+
+      </Modal>
+
+      {/* DELETE CONFIRMATION */}
+
+      <ConfirmDialog
+        open={Boolean(deleting)}
+        title="Delete Reminder"
+        message={`Delete "${deleting?.title ?? ""}" permanently?`}
+        loading={saving}
+        error={deleteError}
+        onClose={() => setDeleting(null)}
+        onConfirm={handleDelete}
+      />
+
+    </div>
+  );
+}
+
+export default Reminders;
+
+========== src/pages/productivity/StudySessions.jsx ==========
+
+import { useState } from "react";
+import { useSearchParams } from "react-router-dom";
+
+import {
+  Plus,
+  CircleCheck,
+} from "lucide-react";
+
+import useProductivity from "../../hooks/useProductivity";
+
+import Button from "../../components/ui/Button";
+import Modal from "../../components/ui/Modal";
+import ConfirmDialog from "../../components/ui/ConfirmDialog";
+
+import SessionStats from "../../components/productivity/SessionStats";
+import SessionForm from "../../components/productivity/SessionForm";
+import SessionFilters from "../../components/productivity/SessionFilters";
+import SessionHistory from "../../components/productivity/SessionHistory";
+import StudyTargets from "../../components/productivity/StudyTargets";
+import StudyDistribution from "../../components/productivity/StudyDistribution";
+import SessionSummary from "../../components/productivity/SessionSummary";
+import StudyTargetForm from "../../components/productivity/StudyTargetForm";
+import WeeklyActivity from "../../components/productivity/WeeklyActivity";
+
+import {
+  getSessionStatistics,
+  filterSessions,
+  sortSessions,
+} from "../../utils/sessionUtils";
+
+const initialFilters = {
+  search: "",
+  category: "all",
+  source: "all",
+  period: "all",
+};
+
+function StudySessions() {
+  const {
+    data,
+    saving,
+    addStudySession,
+    editStudySession,
+    removeStudySession,
+    saveStudyTargets,
+  } = useProductivity();
+
+  const [searchParams, setSearchParams] =
+    useSearchParams();
+
+  const [filters, setFilters] =
+    useState(initialFilters);
+
+  const [editingSession, setEditingSession] =
+    useState(null);
+
+  const [deletingSession, setDeletingSession] =
+    useState(null);
+
+  const [targetsOpen, setTargetsOpen] =
+    useState(false);
+
+  const [deleteError, setDeleteError] =
+    useState("");
+
+  const [successMessage, setSuccessMessage] =
+    useState("");
+
+  const sessions = data.studySessions ?? [];
+
+  const statistics =
+    getSessionStatistics(sessions);
+
+  const visibleSessions = sortSessions(
+    filterSessions(sessions, filters)
+  );
+
+  const isAdding =
+    searchParams.get("action") === "log-session";
+
+  const formOpen =
+    isAdding || Boolean(editingSession);
+
+  function openAddSession() {
+    setEditingSession(null);
+    setSuccessMessage("");
+
+    const params =
+      new URLSearchParams(searchParams);
+
+    params.set("action", "log-session");
+
+    setSearchParams(params);
+  }
+
+  function closeForm() {
+    setEditingSession(null);
+
+    const params =
+      new URLSearchParams(searchParams);
+
+    params.delete("action");
+
+    setSearchParams(
+      params,
+      { replace: true }
+    );
+  }
+
+  function openEditSession(session) {
+    setEditingSession(session);
+    setSuccessMessage("");
+
+    const params =
+      new URLSearchParams(searchParams);
+
+    params.delete("action");
+
+    setSearchParams(
+      params,
+      { replace: true }
+    );
+  }
+
+  function openDeleteSession(session) {
+    setDeleteError("");
+    setSuccessMessage("");
+    setDeletingSession(session);
+  }
+
+  async function handleSave(payload) {
+    if (editingSession) {
+      await editStudySession(
+        editingSession.id,
+        payload
+      );
+
+      setSuccessMessage(
+        "Study session updated successfully"
+      );
+    } else {
+      await addStudySession(payload);
+
+      setSuccessMessage(
+        "Study session logged successfully"
+      );
+    }
+
+    closeForm();
+  }
+
+  async function handleDelete() {
+    if (!deletingSession) return;
+
+    try {
+      setDeleteError("");
+
+      await removeStudySession(
+        deletingSession.id
+      );
+
+      setDeletingSession(null);
+
+      setSuccessMessage(
+        "Study session deleted successfully"
+      );
+    } catch (error) {
+      setDeleteError(error.message);
+    }
+  }
+
+  async function handleSaveTargets(payload) {
+    await saveStudyTargets(payload);
+
+    setTargetsOpen(false);
+
+    setSuccessMessage(
+      "Study targets updated successfully"
+    );
+  }
+
+  return (
+    <div className="space-y-6 min-w-0">
+
+      {/* HEADER */}
+
+      <div className="flex flex-wrap items-center justify-between gap-4">
+
+        <div>
+
+          <h2 className="text-xl font-bold">
+            Study Sessions
+          </h2>
+
+          <p className="text-sm text-text-secondary mt-1">
+            Track your study time and build consistency.
+          </p>
+
+        </div>
+
+        <Button
+          icon={Plus}
+          disabled={saving}
+          onClick={openAddSession}
+        >
+          Log Session
+        </Button>
+
+      </div>
+
+      {/* SUCCESS MESSAGE */}
+
+      {successMessage && (
+
+        <div
+          role="status"
+          className="flex items-center gap-2 bg-success-light text-success rounded-xl p-4 text-sm"
+        >
+
+          <CircleCheck size={18} />
+
+          {successMessage}
+
+        </div>
+
+      )}
+
+      {/* STATISTICS */}
+
+      <SessionStats
+        statistics={statistics}
+      />
+
+      {/* TARGETS */}
+
+      <StudyTargets
+        statistics={statistics}
+        settings={data.settings}
+        saving={saving}
+        onEdit={() => {
+          setSuccessMessage("");
+          setTargetsOpen(true);
+        }}
+      />
+
+      {/* STUDY CHARTS */}
+
+      <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
+
+        <WeeklyActivity
+          activity={statistics.weeklyActivity}
+          dailyGoal={data.settings.dailyStudyGoal}
+          weeklyMinutes={statistics.weeklyMinutes}
+        />
+
+        <StudyDistribution
+          sessions={sessions}
+        />
+
+      </div>
+
+      {/* SESSION SUMMARY */}
+
+      <SessionSummary
+        statistics={statistics}
+      />
+
+      {/* HISTORY HEADER */}
+
+      <div>
+
+        <h3 className="text-lg font-semibold">
+          Study History
+        </h3>
+
+        <p className="text-sm text-text-secondary mt-1">
+          Review your manual and Pomodoro sessions.
+        </p>
+
+      </div>
+
+      {/* FILTERS */}
+
+      <SessionFilters
+        filters={filters}
+        onChange={setFilters}
+      />
+
+      <div className="flex justify-between items-center">
+
+        <p className="text-sm text-text-secondary">
+
+          Showing {visibleSessions.length} of{" "}
+          {sessions.length} sessions
+
+        </p>
+
+        <button
+          type="button"
+          onClick={() =>
+            setFilters(initialFilters)
+          }
+          className="text-sm font-medium text-primary"
+        >
+          Reset Filters
+        </button>
+
+      </div>
+
+      {/* SESSION HISTORY */}
+
+      <SessionHistory
+        sessions={visibleSessions}
+        tasks={data.tasks}
+        saving={saving}
+        onEdit={openEditSession}
+        onDelete={openDeleteSession}
+      />
+
+      {/* CREATE / EDIT MODAL */}
+
+      <Modal
+        open={formOpen}
+        busy={saving}
+        onClose={closeForm}
+        title={
+          editingSession
+            ? "Edit Study Session"
+            : "Log Study Session"
+        }
+        description="Record your study activity."
+      >
+
+        {formOpen && (
+
+          <SessionForm
+            key={editingSession?.id ?? "new"}
+            session={editingSession}
+            tasks={data.tasks}
+            saving={saving}
+            onSubmit={handleSave}
+            onCancel={closeForm}
+          />
+
+        )}
+
+      </Modal>
+
+      {/* DELETE CONFIRMATION */}
+
+      <ConfirmDialog
+        open={Boolean(deletingSession)}
+        title="Delete Study Session"
+        message={`Delete "${deletingSession?.title ?? ""}" from your study history?`}
+        loading={saving}
+        error={deleteError}
+        onClose={() =>
+          setDeletingSession(null)
+        }
+        onConfirm={handleDelete}
+      />
+
+      {/* STUDY TARGET SETTINGS */}
+
+      <Modal
+        open={targetsOpen}
+        busy={saving}
+        onClose={() =>
+          setTargetsOpen(false)
+        }
+        title="Edit Study Targets"
+        description="Set your daily and weekly study goals."
+      >
+
+        {targetsOpen && (
+
+          <StudyTargetForm
+            settings={data.settings}
+            saving={saving}
+            onSubmit={handleSaveTargets}
+            onCancel={() =>
+              setTargetsOpen(false)
+            }
+          />
+
+        )}
+
+      </Modal>
+
+    </div>
+  );
+}
+
+export default StudySessions;
+
+========== src/pages/productivity/FocusTimer.jsx ==========
+
+import { useState } from "react";
+
+import {
+  Settings2,
+  Lightbulb,
+  CircleCheck,
+  RotateCcw,
+} from "lucide-react";
+
+import useFocusTimer from "../../hooks/useFocusTimer";
+import useProductivity from "../../hooks/useProductivity";
+
+import Card from "../../components/ui/Card";
+import Button from "../../components/ui/Button";
+import Modal from "../../components/ui/Modal";
+
+import TimerCircle from "../../components/productivity/TimerCircle";
+import TimerModes from "../../components/productivity/TimerModes";
+import TimerControls from "../../components/productivity/TimerControls";
+import FocusSettings from "../../components/productivity/FocusSettings";
+import FocusTaskSelector from "../../components/productivity/FocusTaskSelector";
+import FocusStats from "../../components/productivity/FocusStats";
+import FocusHistory from "../../components/productivity/FocusHistory";
+
+function FocusTimer() {
+  const { data } = useProductivity();
+
+  const timer = useFocusTimer();
+
+  const [settingsOpen, setSettingsOpen] =
+    useState(false);
+
+  const timerActive =
+    timer.status === "running" ||
+    timer.status === "paused";
+
+  const blocked =
+    timer.recording ||
+    Boolean(timer.failedSession);
+
+  const cycleLength =
+    timer.settings.sessionsBeforeLongBreak;
+
+  const cycleProgress =
+    timer.completedSessions === 0
+      ? 0
+      : (
+          timer.completedSessions % cycleLength ||
+          cycleLength
+        );
+
+  const selectedTask = timer.selectedTask;
+
+  const validSelectedTask =
+    !selectedTask ||
+    data.tasks.some(
+      (task) =>
+        task.id === selectedTask.id &&
+        task.status !== "completed"
+    );
+
+  function handleStart() {
+    if (
+      timer.status === "idle" &&
+      timer.mode === "focus" &&
+      !validSelectedTask
+    ) {
+      return;
+    }
+
+    timer.startTimer();
+  }
+
+  return (
+    <div className="space-y-6 min-w-0">
+
+      {/* HEADER */}
+
+      <div className="flex flex-wrap items-center justify-between gap-4">
+
+        <div>
+
+          <h2 className="text-xl font-bold">
+            Focus Timer
+          </h2>
+
+          <p className="text-sm text-text-secondary mt-1">
+            Stay focused and eliminate distractions.
+          </p>
+
+        </div>
+
+        <Button
+          variant="outline"
+          icon={Settings2}
+          disabled={timerActive || blocked}
+          onClick={() => setSettingsOpen(true)}
+        >
+          Timer Settings
+        </Button>
+
+      </div>
+
+      {/* STATISTICS */}
+
+      <FocusStats
+        sessions={data.studySessions}
+      />
+
+      {/* TIMER AND INFORMATION */}
+
+      <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
+
+        <Card className="xl:col-span-2 space-y-6">
+
+          <TimerModes
+            mode={timer.mode}
+            onChange={timer.changeMode}
+            disabled={timerActive || blocked}
+          />
+
+          <TimerCircle
+            remaining={timer.remaining}
+            totalSeconds={timer.totalSeconds}
+            mode={timer.mode}
+            status={timer.status}
+          />
+
+          <TimerControls
+            status={timer.status}
+            onStart={handleStart}
+            onPause={timer.pauseTimer}
+            onReset={timer.resetTimer}
+            onNext={timer.nextSession}
+            disabled={blocked}
+          />
+
+          {/* CYCLE PROGRESS */}
+
+          <div className="flex flex-col items-center gap-3">
+
+            <div className="flex flex-wrap justify-center gap-2">
+
+              {Array.from(
+                { length: cycleLength },
+                (_, index) => (
+
+                  <div
+                    key={index}
+                    className={`w-3.5 h-3.5 rounded-full ${
+                      index < cycleProgress
+                        ? "bg-primary"
+                        : "bg-slate-200"
+                    }`}
+                  />
+
+                )
+              )}
+
+            </div>
+
+            <p className="text-xs text-text-secondary">
+
+              {cycleProgress} of {cycleLength}
+              {" focus sessions in current cycle"}
+
+            </p>
+
+          </div>
+
+          {/* SESSION COMPLETION */}
+
+          {timer.status === "completed" && (
+            <div
+              role="status"
+              className="flex items-center gap-3 bg-success-light text-success rounded-xl p-4 text-sm"
+            >
+
+              <CircleCheck size={20} />
+
+              {timer.recording
+                ? "Recording your focus session..."
+                : timer.failedSession
+                ? "Session completed. Recording needs retry."
+                : timer.mode === "focus"
+                ? "Great work! Focus session recorded."
+                : "Break completed. Ready to focus again?"}
+
+            </div>
+          )}
+
+          {timer.error && (
+
+            <div
+              role="alert"
+              className="bg-danger-light text-danger rounded-xl p-4 space-y-3"
+            >
+
+              <p className="text-sm">
+                {timer.error}
+              </p>
+
+              <Button
+                variant="outline"
+                icon={RotateCcw}
+                disabled={timer.recording}
+                onClick={timer.retryRecording}
+              >
+                Retry Recording
+              </Button>
+
+            </div>
+
+          )}
+
+          {/* TASK LINK */}
+
+          <div className="border-t border-border pt-5">
+
+            <FocusTaskSelector
+              tasks={data.tasks}
+              selectedTask={selectedTask}
+              onSelect={timer.selectTask}
+              disabled={
+                timer.status !== "idle" ||
+                blocked
+              }
+            />
+
+            {!validSelectedTask &&
+              timer.status === "idle" && (
+
+              <p className="text-xs text-danger mt-2">
+                Select another task or clear the
+                unavailable task before starting.
+              </p>
+
+            )}
+
+          </div>
+
+        </Card>
+
+        {/* SIDE INFORMATION */}
+
+        <div className="space-y-6">
+
+          <Card>
+
+            <h3 className="font-semibold mb-4">
+              Session Settings
+            </h3>
+
+            <div className="space-y-4 text-sm">
+
+              {[
+                [
+                  "Focus Duration",
+                  timer.settings.focusDuration,
+                ],
+                [
+                  "Short Break",
+                  timer.settings.shortBreakDuration,
+                ],
+                [
+                  "Long Break",
+                  timer.settings.longBreakDuration,
+                ],
+              ].map(([label, value]) => (
+
+                <div
+                  key={label}
+                  className="flex justify-between gap-2"
+                >
+
+                  <span className="text-text-secondary">
+                    {label}
+                  </span>
+
+                  <span className="font-medium">
+                    {value} min
+                  </span>
+
+                </div>
+
+              ))}
+
+            </div>
+
+            <div className="border-t border-border mt-4 pt-4">
+
+              <p className="text-xs text-text-secondary">
+                Completed focus sessions
+              </p>
+
+              <p className="text-2xl font-bold mt-1">
+                {timer.completedSessions}
+              </p>
+
+            </div>
+
+          </Card>
+
+          <Card>
+
+            <div className="flex items-center gap-2 mb-4">
+
+              <Lightbulb
+                size={20}
+                className="text-warning"
+              />
+
+              <h3 className="font-semibold">
+                Focus Tips
+              </h3>
+
+            </div>
+
+            <ul className="space-y-3 text-sm text-text-secondary">
+
+              <li>
+                Choose one task before starting.
+              </li>
+
+              <li>
+                Keep your phone away from your desk.
+              </li>
+
+              <li>
+                Avoid switching between tasks.
+              </li>
+
+              <li>
+                Take a proper break between sessions.
+              </li>
+
+              <li>
+                Review what you accomplished.
+              </li>
+
+            </ul>
+
+          </Card>
+
+        </div>
+
+      </div>
+
+      {/* HISTORY */}
+
+      <FocusHistory
+        sessions={data.studySessions}
+      />
+
+      {/* SETTINGS MODAL */}
+
+      <Modal
+        open={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        title="Focus Timer Settings"
+        description="Customize your focus and break durations."
+      >
+
+        {settingsOpen && (
+
+          <FocusSettings
+            settings={timer.settings}
+            onCancel={() => setSettingsOpen(false)}
+            onSave={(payload) => {
+              timer.updateSettings(payload);
+
+              setSettingsOpen(false);
+            }}
+          />
+
+        )}
+
+      </Modal>
+
+    </div>
+  );
+}
+
+export default FocusTimer;
+

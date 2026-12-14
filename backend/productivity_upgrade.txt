@@ -1,0 +1,5193 @@
+﻿========== app/models/productivity.py ==========
+from datetime import date, datetime, time
+from decimal import Decimal
+
+from sqlalchemy import (
+    Integer,
+    String,
+    Text,
+    Date,
+    DateTime,
+    Time,
+    Numeric,
+    Enum,
+    ForeignKey,
+    CheckConstraint,
+    Index,
+    JSON,
+    text
+)
+
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.database.base import Base
+from app.models.mixins import TimestampMixin
+
+
+# ==========================================
+# 1. TASK MODEL
+# ==========================================
+
+class Task(TimestampMixin, Base):
+
+    __tablename__ = "tasks"
+
+    __table_args__ = (
+        CheckConstraint("estimated_minutes > 0"),
+        Index(
+            "idx_tasks_user_status_deadline",
+            "user_id",
+            "status",
+            "deadline"
+        ),
+    )
+
+    task_id: Mapped[int] = mapped_column(
+        Integer,
+        primary_key=True,
+        autoincrement=True
+    )
+
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.user_id", ondelete="CASCADE"),
+        nullable=False
+    )
+
+    title: Mapped[str] = mapped_column(
+        String(255),
+        nullable=False
+    )
+
+    description: Mapped[str | None] = mapped_column(Text)
+
+    category: Mapped[str] = mapped_column(
+        Enum(
+            "academic",
+            "career",
+            "personal",
+            "other",
+            "dsa",
+            "skills"
+        ),
+        nullable=False,
+        server_default="personal"
+    )
+
+    priority: Mapped[str] = mapped_column(
+        Enum("low", "medium", "high", "urgent"),
+        nullable=False,
+        server_default="medium"
+    )
+
+    status: Mapped[str] = mapped_column(
+        Enum("pending", "in_progress", "completed", "cancelled"),
+        nullable=False,
+        server_default="pending"
+    )
+
+    deadline: Mapped[datetime | None] = mapped_column(
+        DateTime
+    )
+
+    completed_at: Mapped[datetime | None] = mapped_column(
+        DateTime
+    )
+
+    estimated_minutes: Mapped[int | None] = mapped_column(
+        Integer
+    )
+
+    user: Mapped["User"] = relationship(
+        back_populates="tasks"
+    )
+    study_sessions: Mapped[list["StudySession"]] = relationship(
+        back_populates="task",
+        passive_deletes=True
+    )
+
+# ==========================================
+# 2. GOAL MODEL
+# ==========================================
+
+class Goal(TimestampMixin, Base):
+
+    __tablename__ = "goals"
+
+    __table_args__ = (
+    CheckConstraint(
+        "progress_percentage BETWEEN 0 AND 100"
+    ),
+    CheckConstraint("target_date >= start_date"),
+    CheckConstraint("target_value > 0"),
+    CheckConstraint("current_value >= 0"),
+    Index(
+        "idx_goals_user_status",
+        "user_id",
+        "status"
+    ),
+)
+
+    goal_id: Mapped[int] = mapped_column(
+        Integer,
+        primary_key=True,
+        autoincrement=True
+    )
+
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.user_id", ondelete="CASCADE"),
+        nullable=False
+    )
+
+    title: Mapped[str] = mapped_column(
+        String(255),
+        nullable=False
+    )
+
+    description: Mapped[str | None] = mapped_column(Text)
+
+    category: Mapped[str] = mapped_column(
+    Enum(
+        "academic",
+        "career",
+        "personal",
+        "other",
+        "dsa",
+        "skills"
+    ),
+    nullable=False,
+    server_default="personal"
+)
+
+    goal_type: Mapped[str] = mapped_column(
+        Enum("short_term", "long_term"),
+        nullable=False
+    )
+    period: Mapped[str] = mapped_column(
+    Enum(
+        "daily",
+        "weekly",
+        "monthly",
+        "long_term"
+    ),
+    nullable=False,
+    server_default="long_term"
+)
+
+    target_value: Mapped[Decimal] = mapped_column(
+        Numeric(12, 2),
+        nullable=False,
+        server_default=text("100.00")
+    )
+
+    current_value: Mapped[Decimal] = mapped_column(
+        Numeric(12, 2),
+        nullable=False,
+        server_default=text("0.00")
+    )
+
+    unit: Mapped[str] = mapped_column(
+        String(50),
+        nullable=False,
+        server_default="percent"
+    )
+
+    start_date: Mapped[date] = mapped_column(
+        Date,
+        nullable=False
+    )
+
+    target_date: Mapped[date | None] = mapped_column(
+        Date
+    )
+
+    progress_percentage: Mapped[Decimal] = mapped_column(
+        Numeric(5, 2),
+        nullable=False,
+        server_default=text("0.00")
+    )
+
+    priority: Mapped[str] = mapped_column(
+        Enum("low", "medium", "high"),
+        nullable=False,
+        server_default="medium"
+    )
+
+    status: Mapped[str] = mapped_column(
+        Enum("pending", "in_progress", "completed", "cancelled"),
+        nullable=False,
+        server_default="pending"
+    )
+
+    completed_at: Mapped[datetime | None] = mapped_column(
+        DateTime
+    )
+
+    user: Mapped["User"] = relationship(
+        back_populates="goals"
+    )
+
+
+# ==========================================
+# 3. REMINDER MODEL
+# ==========================================
+
+class Reminder(TimestampMixin, Base):
+
+    __tablename__ = "reminders"
+
+    __table_args__ = (
+    CheckConstraint("snooze_count >= 0"),
+    Index(
+        "idx_reminder_schedule",
+        "status",
+        "reminder_time"
+    ),
+    Index(
+        "idx_reminders_user_time",
+        "user_id",
+        "reminder_time"
+    ),
+)
+
+    reminder_id: Mapped[int] = mapped_column(
+        Integer,
+        primary_key=True,
+        autoincrement=True
+    )
+
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.user_id", ondelete="CASCADE"),
+        nullable=False
+    )
+
+    title: Mapped[str] = mapped_column(
+        String(255),
+        nullable=False
+    )
+
+    description: Mapped[str | None] = mapped_column(Text)
+
+    reminder_type: Mapped[str] = mapped_column(
+    Enum(
+        "academic",
+        "career",
+        "personal",
+        "task",
+        "other",
+        "dsa",
+        "skills"
+    ),
+    nullable=False,
+    server_default="personal"
+)
+    priority: Mapped[str] = mapped_column(
+    Enum("low", "medium", "high"),
+    nullable=False,
+    server_default="medium"
+)
+
+    reminder_time: Mapped[datetime] = mapped_column(
+        DateTime,
+        nullable=False
+    )
+
+    status: Mapped[str] = mapped_column(
+    Enum(
+        "pending",
+        "sent",
+        "cancelled",
+        "completed"
+    ),
+    nullable=False,
+    server_default="pending"
+)
+
+    notification_type: Mapped[str] = mapped_column(
+        Enum("in_app", "email", "both"),
+        nullable=False,
+        server_default="in_app"
+    )
+
+    sent_at: Mapped[datetime | None] = mapped_column(
+        DateTime
+    )
+    snooze_count: Mapped[int] = mapped_column(
+    Integer,
+    nullable=False,
+    server_default=text("0")
+)
+
+    completed_at: Mapped[datetime | None] = mapped_column(
+        DateTime,
+        nullable=True
+    )
+
+    user: Mapped["User"] = relationship(
+        back_populates="reminders"
+    )
+
+
+# ==========================================
+# 4. STUDY SESSION MODEL
+# ==========================================
+
+class StudySession(TimestampMixin, Base):
+
+    __tablename__ = "study_sessions"
+
+    __table_args__ = (
+        CheckConstraint("break_minutes >= 0"),
+        CheckConstraint("focus_rating BETWEEN 1 AND 5"),
+        CheckConstraint("end_time > start_time"),
+        Index(
+            "idx_study_sessions",
+            "user_id",
+            "start_time"
+        ),
+    )
+
+    session_id: Mapped[int] = mapped_column(
+        Integer,
+        primary_key=True,
+        autoincrement=True
+    )
+
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.user_id", ondelete="CASCADE"),
+        nullable=False
+    )
+    task_id: Mapped[int | None] = mapped_column(
+        ForeignKey(
+            "tasks.task_id",
+            ondelete="SET NULL"
+        ),
+        nullable=True
+    )
+
+    focus_session_id: Mapped[str | None] = mapped_column(
+        String(36),
+        unique=True,
+        nullable=True
+    )
+    title: Mapped[str] = mapped_column(
+        String(255),
+        nullable=False
+    )
+
+    category: Mapped[str] = mapped_column(
+        Enum(
+            "academic",
+            "career",
+            "personal",
+            "other",
+            "dsa",
+            "skills"
+        ),
+        nullable=False,
+        server_default="academic"
+    )
+
+    session_type: Mapped[str] = mapped_column(
+        Enum("normal", "pomodoro", "deep_work"),
+        nullable=False,
+        server_default="normal"
+    )
+
+    start_time: Mapped[datetime] = mapped_column(
+        DateTime,
+        nullable=False
+    )
+
+    end_time: Mapped[datetime | None] = mapped_column(
+        DateTime
+    )
+
+    break_minutes: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        server_default=text("0")
+    )
+
+    focus_rating: Mapped[int | None] = mapped_column(
+        Integer
+    )
+
+    status: Mapped[str] = mapped_column(
+        Enum("ongoing", "completed", "cancelled"),
+        nullable=False,
+        server_default="ongoing"
+    )
+
+    notes: Mapped[str | None] = mapped_column(Text)
+
+    user: Mapped["User"] = relationship(
+        back_populates="study_sessions"
+    )
+
+    task: Mapped["Task | None"] = relationship(
+        back_populates="study_sessions"
+    )
+
+
+# ==========================================
+# 5. STUDY PLAN MODEL
+# ==========================================
+
+class StudyPlan(TimestampMixin, Base):
+
+    __tablename__ = "study_plans"
+
+    __table_args__ = (
+    CheckConstraint("end_date >= start_date"),
+    CheckConstraint("target_study_minutes > 0"),
+    CheckConstraint("available_minutes > 0"),
+    Index(
+        "idx_study_plans_user_status",
+        "user_id",
+        "status"
+    ),
+)
+
+    plan_id: Mapped[int] = mapped_column(
+        Integer,
+        primary_key=True,
+        autoincrement=True
+    )
+
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.user_id", ondelete="CASCADE"),
+        nullable=False
+    )
+    
+    title: Mapped[str] = mapped_column(
+        String(255),
+        nullable=False
+    )
+
+    description: Mapped[str | None] = mapped_column(Text)
+
+    category: Mapped[str] = mapped_column(
+        Enum("academic", "career", "mixed"),
+        nullable=False,
+        server_default="academic"
+    )
+
+    plan_type: Mapped[str] = mapped_column(
+        Enum("daily", "weekly", "monthly", "custom"),
+        nullable=False,
+        server_default="daily"
+    )
+
+    start_date: Mapped[date] = mapped_column(
+        Date,
+        nullable=False
+    )
+
+    end_date: Mapped[date] = mapped_column(
+        Date,
+        nullable=False
+    )
+
+    target_study_minutes: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False
+    )
+    available_minutes: Mapped[int | None] = mapped_column(
+    Integer,
+    nullable=True
+)
+
+    planner_settings: Mapped[dict | None] = mapped_column(
+        JSON,
+        nullable=True
+    )
+
+    unscheduled_items: Mapped[list | None] = mapped_column(
+        JSON,
+        nullable=True
+    )
+
+    generated_at: Mapped[datetime | None] = mapped_column(
+        DateTime,
+        nullable=True
+    )
+    generated_by: Mapped[str] = mapped_column(
+        Enum("manual", "ai"),
+        nullable=False,
+        server_default="manual"
+    )
+
+    status: Mapped[str] = mapped_column(
+        Enum("upcoming", "active", "completed", "cancelled"),
+        nullable=False,
+        server_default="upcoming"
+    )
+
+    user: Mapped["User"] = relationship(
+        back_populates="study_plans"
+    )
+
+    items: Mapped[list["StudyPlanItem"]] = relationship(
+        back_populates="study_plan",
+        cascade="all, delete-orphan",
+        passive_deletes=True
+    )
+
+
+# ==========================================
+# 6. STUDY PLAN ITEM MODEL
+# ==========================================
+
+class StudyPlanItem(TimestampMixin, Base):
+
+    __tablename__ = "study_plan_items"
+
+    __table_args__ = (
+        CheckConstraint("end_time > start_time"),
+        Index(
+            "idx_plan_schedule",
+            "plan_id",
+            "scheduled_date",
+            "start_time"
+        ),
+    )
+
+    item_id: Mapped[int] = mapped_column(
+        Integer,
+        primary_key=True,
+        autoincrement=True
+    )
+
+    plan_id: Mapped[int] = mapped_column(
+        ForeignKey(
+            "study_plans.plan_id",
+            ondelete="CASCADE"
+        ),
+        nullable=False
+    )
+
+    title: Mapped[str] = mapped_column(
+        String(255),
+        nullable=False
+    )
+
+    description: Mapped[str | None] = mapped_column(Text)
+    block_type: Mapped[str] = mapped_column(
+    Enum("study", "break"),
+    nullable=False,
+    server_default="study"
+)
+    category: Mapped[str | None] = mapped_column(
+    Enum(
+        "academic",
+        "career",
+        "personal",
+        "other",
+        "dsa",
+        "skills"
+    ),
+    nullable=True
+)
+    source: Mapped[str | None] = mapped_column(
+    String(50),
+    nullable=True
+)
+
+    source_id: Mapped[int | None] = mapped_column(
+        Integer,
+        nullable=True
+    )
+    score: Mapped[Decimal | None] = mapped_column(
+    Numeric(10, 2),
+    nullable=True
+)
+    reason: Mapped[str | None] = mapped_column(
+    Text,
+    nullable=True
+)
+    scheduled_date: Mapped[date] = mapped_column(
+        Date,
+        nullable=False
+    )
+
+    start_time: Mapped[time] = mapped_column(
+        Time,
+        nullable=False
+    )
+
+    end_time: Mapped[time] = mapped_column(
+        Time,
+        nullable=False
+    )
+
+    priority: Mapped[str] = mapped_column(
+        Enum("low", "medium", "high"),
+        nullable=False,
+        server_default="medium"
+    )
+
+    status: Mapped[str] = mapped_column(
+        Enum(
+            "pending",
+            "in_progress",
+            "completed",
+            "skipped",
+            "cancelled"
+        ),
+        nullable=False,
+        server_default="pending"
+    )
+
+    completed_at: Mapped[datetime | None] = mapped_column(
+        DateTime
+    )
+
+    study_plan: Mapped["StudyPlan"] = relationship(
+        back_populates="items"
+    )
+    # ==========================================
+# 7. PRODUCTIVITY SETTINGS MODEL
+# ==========================================
+
+class ProductivitySettings(TimestampMixin, Base):
+
+    __tablename__ = "productivity_settings"
+
+    __table_args__ = (
+        CheckConstraint(
+            "daily_study_goal BETWEEN 1 AND 1440"
+        ),
+        CheckConstraint(
+            "weekly_study_goal BETWEEN 1 AND 10080"
+        ),
+        CheckConstraint(
+            "focus_duration BETWEEN 1 AND 120"
+        ),
+        CheckConstraint(
+            "short_break_duration BETWEEN 1 AND 60"
+        ),
+        CheckConstraint(
+            "long_break_duration BETWEEN 1 AND 120"
+        ),
+        CheckConstraint(
+            "sessions_before_long_break BETWEEN 1 AND 10"
+        ),
+    )
+
+    settings_id: Mapped[int] = mapped_column(
+        Integer,
+        primary_key=True,
+        autoincrement=True
+    )
+
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey(
+            "users.user_id",
+            ondelete="CASCADE"
+        ),
+        nullable=False,
+        unique=True
+    )
+
+    daily_study_goal: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        server_default=text("360")
+    )
+
+    weekly_study_goal: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        server_default=text("1800")
+    )
+
+    focus_duration: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        server_default=text("25")
+    )
+
+    short_break_duration: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        server_default=text("5")
+    )
+
+    long_break_duration: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        server_default=text("15")
+    )
+
+    sessions_before_long_break: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        server_default=text("4")
+    )
+
+    user: Mapped["User"] = relationship(
+        back_populates="productivity_settings"
+    )
+========== app/schemas/task.py ==========
+from datetime import datetime
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+TaskCategory = Literal[
+    "academic",
+    "career",
+    "personal",
+    "other"
+]
+
+TaskPriority = Literal[
+    "low",
+    "medium",
+    "high",
+    "urgent"
+]
+
+TaskStatus = Literal[
+    "pending",
+    "in_progress",
+    "completed",
+    "cancelled"
+]
+
+
+class TaskBase(BaseModel):
+
+    model_config = ConfigDict(
+        extra="forbid",
+        str_strip_whitespace=True
+    )
+
+    title: str = Field(
+        min_length=1,
+        max_length=255
+    )
+
+    description: str | None = None
+
+    category: TaskCategory = "personal"
+
+    priority: TaskPriority = "medium"
+
+    status: TaskStatus = "pending"
+
+    deadline: datetime | None = None
+
+    estimated_minutes: int | None = Field(
+        default=None,
+        gt=0
+    )
+
+
+class TaskCreate(TaskBase):
+    pass
+
+
+class TaskUpdate(BaseModel):
+
+    model_config = ConfigDict(
+        extra="forbid",
+        str_strip_whitespace=True
+    )
+
+    title: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=255
+    )
+
+    description: str | None = None
+
+    category: TaskCategory | None = None
+
+    priority: TaskPriority | None = None
+
+    status: TaskStatus | None = None
+
+    deadline: datetime | None = None
+
+    estimated_minutes: int | None = Field(
+        default=None,
+        gt=0
+    )
+
+
+class TaskStatusUpdate(BaseModel):
+
+    model_config = ConfigDict(
+        extra="forbid"
+    )
+
+    status: TaskStatus
+
+
+class TaskResponse(TaskBase):
+
+    model_config = ConfigDict(
+        from_attributes=True
+    )
+
+    task_id: int
+
+    user_id: int
+
+    completed_at: datetime | None = None
+
+    created_at: datetime
+
+    updated_at: datetime
+========== app/schemas/study_session.py ==========
+from datetime import datetime
+from typing import Literal
+
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    model_validator
+)
+
+
+SessionCategory = Literal[
+    "academic",
+    "career",
+    "personal",
+    "other"
+]
+
+SessionType = Literal[
+    "normal",
+    "pomodoro",
+    "deep_work"
+]
+
+SessionStatus = Literal[
+    "ongoing",
+    "completed",
+    "cancelled"
+]
+
+
+class StudySessionBase(BaseModel):
+
+    model_config = ConfigDict(
+        extra="forbid",
+        str_strip_whitespace=True
+    )
+
+    title: str = Field(
+        min_length=1,
+        max_length=255
+    )
+
+    category: SessionCategory = "academic"
+
+    session_type: SessionType = "normal"
+
+    start_time: datetime
+
+    end_time: datetime | None = None
+
+    break_minutes: int = Field(
+        default=0,
+        ge=0
+    )
+
+    focus_rating: int | None = Field(
+        default=None,
+        ge=1,
+        le=5
+    )
+
+    status: SessionStatus = "ongoing"
+
+    notes: str | None = None
+
+    @model_validator(mode="after")
+    def validate_session(self):
+
+        if self.start_time.tzinfo is not None:
+            raise ValueError(
+                "Start time must be a local datetime"
+            )
+
+        if self.end_time is not None:
+
+            if self.end_time.tzinfo is not None:
+                raise ValueError(
+                    "End time must be a local datetime"
+                )
+
+            if self.end_time <= self.start_time:
+                raise ValueError(
+                    "End time must be after start time"
+                )
+
+            duration = (
+                self.end_time - self.start_time
+            ).total_seconds() / 60
+
+            if self.break_minutes >= duration:
+                raise ValueError(
+                    "Break duration must be less than session duration"
+                )
+
+        if (
+            self.status == "completed"
+            and self.end_time is None
+        ):
+            raise ValueError(
+                "Completed sessions require an end time"
+            )
+
+        return self
+
+
+class StudySessionCreate(StudySessionBase):
+    pass
+
+
+class StudySessionUpdate(BaseModel):
+
+    model_config = ConfigDict(
+        extra="forbid",
+        str_strip_whitespace=True
+    )
+
+    title: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=255
+    )
+
+    category: SessionCategory | None = None
+
+    session_type: SessionType | None = None
+
+    start_time: datetime | None = None
+
+    end_time: datetime | None = None
+
+    break_minutes: int | None = Field(
+        default=None,
+        ge=0
+    )
+
+    focus_rating: int | None = Field(
+        default=None,
+        ge=1,
+        le=5
+    )
+
+    status: SessionStatus | None = None
+
+    notes: str | None = None
+
+
+class StudySessionComplete(BaseModel):
+
+    model_config = ConfigDict(
+        extra="forbid"
+    )
+
+    end_time: datetime
+
+    break_minutes: int = Field(
+        default=0,
+        ge=0
+    )
+
+    focus_rating: int | None = Field(
+        default=None,
+        ge=1,
+        le=5
+    )
+
+    notes: str | None = None
+
+
+class StudySessionResponse(StudySessionBase):
+
+    model_config = ConfigDict(
+        from_attributes=True
+    )
+
+    session_id: int
+
+    user_id: int
+
+    duration_minutes: int = Field(
+        default=0,
+        ge=0
+    )
+
+    created_at: datetime
+
+    updated_at: datetime
+========== app/schemas/goal.py ==========
+from datetime import date, datetime
+from decimal import Decimal
+from typing import Literal
+
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    model_validator
+)
+
+
+GoalCategory = Literal[
+    "academic",
+    "career",
+    "personal",
+    "other"
+]
+
+GoalType = Literal[
+    "short_term",
+    "long_term"
+]
+
+GoalPriority = Literal[
+    "low",
+    "medium",
+    "high"
+]
+
+GoalStatus = Literal[
+    "pending",
+    "in_progress",
+    "completed",
+    "cancelled"
+]
+
+
+class GoalBase(BaseModel):
+
+    model_config = ConfigDict(
+        extra="forbid",
+        str_strip_whitespace=True
+    )
+
+    title: str = Field(
+        min_length=1,
+        max_length=255
+    )
+
+    description: str | None = None
+
+    category: GoalCategory = "personal"
+
+    goal_type: GoalType
+
+    start_date: date
+
+    target_date: date | None = None
+
+    progress_percentage: Decimal = Field(
+        default=Decimal("0"),
+        ge=0,
+        le=100,
+        max_digits=5,
+        decimal_places=2
+    )
+
+    priority: GoalPriority = "medium"
+
+    status: GoalStatus = "pending"
+
+    @model_validator(mode="after")
+    def validate_dates(self):
+
+        if (
+            self.target_date is not None
+            and self.target_date < self.start_date
+        ):
+            raise ValueError(
+                "Target date cannot be before start date"
+            )
+
+        return self
+
+
+class GoalCreate(GoalBase):
+    pass
+
+
+class GoalUpdate(BaseModel):
+
+    model_config = ConfigDict(
+        extra="forbid",
+        str_strip_whitespace=True
+    )
+
+    title: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=255
+    )
+
+    description: str | None = None
+
+    category: GoalCategory | None = None
+
+    goal_type: GoalType | None = None
+
+    start_date: date | None = None
+
+    target_date: date | None = None
+
+    progress_percentage: Decimal | None = Field(
+        default=None,
+        ge=0,
+        le=100,
+        max_digits=5,
+        decimal_places=2
+    )
+
+    priority: GoalPriority | None = None
+
+    status: GoalStatus | None = None
+
+
+class GoalProgressUpdate(BaseModel):
+
+    model_config = ConfigDict(
+        extra="forbid"
+    )
+
+    progress_percentage: Decimal = Field(
+        ge=0,
+        le=100,
+        max_digits=5,
+        decimal_places=2
+    )
+
+
+class GoalResponse(GoalBase):
+
+    model_config = ConfigDict(
+        from_attributes=True
+    )
+
+    goal_id: int
+
+    user_id: int
+
+    completed_at: datetime | None = None
+
+    created_at: datetime
+
+    updated_at: datetime
+========== app/schemas/reminder.py ==========
+from datetime import datetime
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+ReminderType = Literal[
+    "academic",
+    "career",
+    "personal",
+    "task",
+    "other"
+]
+
+ReminderStatus = Literal[
+    "pending",
+    "sent",
+    "cancelled"
+]
+
+NotificationType = Literal[
+    "in_app",
+    "email",
+    "both"
+]
+
+
+class ReminderBase(BaseModel):
+
+    model_config = ConfigDict(
+        extra="forbid",
+        str_strip_whitespace=True
+    )
+
+    title: str = Field(
+        min_length=1,
+        max_length=255
+    )
+
+    description: str | None = None
+
+    reminder_type: ReminderType
+
+    reminder_time: datetime
+
+    notification_type: NotificationType = "in_app"
+
+
+class ReminderCreate(ReminderBase):
+    pass
+
+
+class ReminderUpdate(BaseModel):
+
+    model_config = ConfigDict(
+        extra="forbid",
+        str_strip_whitespace=True
+    )
+
+    title: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=255
+    )
+
+    description: str | None = None
+
+    reminder_type: ReminderType | None = None
+
+    reminder_time: datetime | None = None
+
+    notification_type: NotificationType | None = None
+
+
+class ReminderStatusUpdate(BaseModel):
+
+    model_config = ConfigDict(
+        extra="forbid"
+    )
+
+    status: ReminderStatus
+
+
+class ReminderResponse(ReminderBase):
+
+    model_config = ConfigDict(
+        from_attributes=True
+    )
+
+    reminder_id: int
+
+    user_id: int
+
+    status: ReminderStatus
+
+    sent_at: datetime | None = None
+
+    created_at: datetime
+
+    updated_at: datetime
+========== app/schemas/study_plan.py ==========
+from datetime import date, datetime, time
+from typing import Literal
+
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    model_validator
+)
+
+
+PlanCategory = Literal[
+    "academic",
+    "career",
+    "mixed"
+]
+
+PlanType = Literal[
+    "daily",
+    "weekly",
+    "monthly",
+    "custom"
+]
+
+PlanGenerator = Literal[
+    "manual",
+    "ai"
+]
+
+PlanStatus = Literal[
+    "upcoming",
+    "active",
+    "completed",
+    "cancelled"
+]
+
+PlanItemPriority = Literal[
+    "low",
+    "medium",
+    "high"
+]
+
+PlanItemStatus = Literal[
+    "pending",
+    "in_progress",
+    "completed",
+    "skipped",
+    "cancelled"
+]
+
+
+# =====================================
+# STUDY PLAN ITEM
+# =====================================
+
+class StudyPlanItemBase(BaseModel):
+
+    model_config = ConfigDict(
+        extra="forbid",
+        str_strip_whitespace=True
+    )
+
+    title: str = Field(
+        min_length=1,
+        max_length=255
+    )
+
+    description: str | None = None
+
+    scheduled_date: date
+
+    start_time: time
+
+    end_time: time
+
+    priority: PlanItemPriority = "medium"
+
+    status: PlanItemStatus = "pending"
+
+    @model_validator(mode="after")
+    def validate_schedule(self):
+
+        if (
+            self.start_time.tzinfo is not None
+            or self.end_time.tzinfo is not None
+        ):
+            raise ValueError(
+                "Schedule times must be local times"
+            )
+
+        if self.end_time <= self.start_time:
+            raise ValueError(
+                "End time must be after start time"
+            )
+
+        return self
+
+
+class StudyPlanItemCreate(StudyPlanItemBase):
+    pass
+
+
+class StudyPlanItemUpdate(BaseModel):
+
+    model_config = ConfigDict(
+        extra="forbid",
+        str_strip_whitespace=True
+    )
+
+    title: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=255
+    )
+
+    description: str | None = None
+
+    scheduled_date: date | None = None
+
+    start_time: time | None = None
+
+    end_time: time | None = None
+
+    priority: PlanItemPriority | None = None
+
+    status: PlanItemStatus | None = None
+
+
+class StudyPlanItemStatusUpdate(BaseModel):
+
+    model_config = ConfigDict(
+        extra="forbid"
+    )
+
+    status: PlanItemStatus
+
+
+class StudyPlanItemResponse(StudyPlanItemBase):
+
+    model_config = ConfigDict(
+        from_attributes=True
+    )
+
+    item_id: int
+
+    plan_id: int
+
+    completed_at: datetime | None = None
+
+    created_at: datetime
+
+    updated_at: datetime
+
+
+# =====================================
+# STUDY PLAN
+# =====================================
+
+class StudyPlanBase(BaseModel):
+
+    model_config = ConfigDict(
+        extra="forbid",
+        str_strip_whitespace=True
+    )
+
+    title: str = Field(
+        min_length=1,
+        max_length=255
+    )
+
+    description: str | None = None
+
+    category: PlanCategory = "mixed"
+
+    plan_type: PlanType
+
+    start_date: date
+
+    end_date: date
+
+    target_study_minutes: int = Field(gt=0)
+
+    generated_by: PlanGenerator = "manual"
+
+    status: PlanStatus = "upcoming"
+
+    @model_validator(mode="after")
+    def validate_plan_dates(self):
+
+        if self.end_date < self.start_date:
+            raise ValueError(
+                "End date cannot be before start date"
+            )
+
+        return self
+
+
+class StudyPlanCreate(StudyPlanBase):
+
+    items: list[StudyPlanItemCreate] = Field(
+        default_factory=list
+    )
+
+    @model_validator(mode="after")
+    def validate_items(self):
+
+        schedules = {}
+
+        for item in self.items:
+
+            if not (
+                self.start_date
+                <= item.scheduled_date
+                <= self.end_date
+            ):
+                raise ValueError(
+                    "Scheduled item is outside plan dates"
+                )
+
+            day = item.scheduled_date
+
+            existing_items = schedules.setdefault(
+                day,
+                []
+            )
+
+            for existing in existing_items:
+
+                if (
+                    item.start_time < existing.end_time
+                    and item.end_time > existing.start_time
+                ):
+                    raise ValueError(
+                        "Study plan items cannot overlap"
+                    )
+
+            existing_items.append(item)
+
+        return self
+
+
+class StudyPlanUpdate(BaseModel):
+
+    model_config = ConfigDict(
+        extra="forbid",
+        str_strip_whitespace=True
+    )
+
+    title: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=255
+    )
+
+    description: str | None = None
+
+    category: PlanCategory | None = None
+
+    plan_type: PlanType | None = None
+
+    start_date: date | None = None
+
+    end_date: date | None = None
+
+    target_study_minutes: int | None = Field(
+        default=None,
+        gt=0
+    )
+
+    status: PlanStatus | None = None
+
+
+class StudyPlanStatusUpdate(BaseModel):
+
+    model_config = ConfigDict(
+        extra="forbid"
+    )
+
+    status: PlanStatus
+
+
+class StudyPlanResponse(StudyPlanBase):
+
+    model_config = ConfigDict(
+        from_attributes=True
+    )
+
+    plan_id: int
+
+    user_id: int
+
+    items: list[StudyPlanItemResponse] = Field(
+        default_factory=list
+    )
+
+    created_at: datetime
+
+    updated_at: datetime
+========== app/schemas/productivity.py ==========
+from datetime import date
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+from app.schemas.task import TaskResponse
+from app.schemas.goal import GoalResponse
+from app.schemas.reminder import ReminderResponse
+
+from app.schemas.study_session import (
+    StudySessionResponse
+)
+
+from app.schemas.study_plan import (
+    StudyPlanResponse
+)
+
+
+# =====================================
+# TASK STATISTICS
+# =====================================
+
+class TaskStatistics(BaseModel):
+
+    total_tasks: int = 0
+
+    pending_tasks: int = 0
+
+    in_progress_tasks: int = 0
+
+    completed_tasks: int = 0
+
+    cancelled_tasks: int = 0
+
+    overdue_tasks: int = 0
+
+    high_priority_tasks: int = 0
+
+    completion_percentage: float = 0
+
+
+# =====================================
+# STUDY STATISTICS
+# =====================================
+
+class StudyStatistics(BaseModel):
+
+    total_sessions: int = 0
+
+    completed_sessions: int = 0
+
+    total_study_minutes: int = 0
+
+    today_study_minutes: int = 0
+
+    weekly_study_minutes: int = 0
+
+    monthly_study_minutes: int = 0
+
+    average_session_minutes: float = 0
+
+    average_focus_rating: float | None = None
+
+    current_streak: int = 0
+
+    longest_streak: int = 0
+
+    pomodoro_sessions: int = 0
+
+
+# =====================================
+# GOAL STATISTICS
+# =====================================
+
+class GoalStatistics(BaseModel):
+
+    total_goals: int = 0
+
+    pending_goals: int = 0
+
+    in_progress_goals: int = 0
+
+    completed_goals: int = 0
+
+    cancelled_goals: int = 0
+
+    overdue_goals: int = 0
+
+    average_progress: float = 0
+
+
+# =====================================
+# REMINDER STATISTICS
+# =====================================
+
+class ReminderStatistics(BaseModel):
+
+    total_reminders: int = 0
+
+    pending_reminders: int = 0
+
+    sent_reminders: int = 0
+
+    cancelled_reminders: int = 0
+
+    due_reminders: int = 0
+
+
+# =====================================
+# STUDY PLAN STATISTICS
+# =====================================
+
+class StudyPlanStatistics(BaseModel):
+
+    total_plans: int = 0
+
+    active_plans: int = 0
+
+    upcoming_plans: int = 0
+
+    completed_plans: int = 0
+
+    cancelled_plans: int = 0
+
+    total_items: int = 0
+
+    completed_items: int = 0
+
+    completion_percentage: float = 0
+
+
+# =====================================
+# DAILY ACTIVITY
+# =====================================
+
+class DailyStudyActivity(BaseModel):
+
+    date: date
+
+    study_minutes: int = 0
+
+    completed_tasks: int = 0
+
+    completed_sessions: int = 0
+
+
+class CategoryStudyActivity(BaseModel):
+
+    category: str
+
+    study_minutes: int = 0
+
+    total_sessions: int = 0
+
+
+# =====================================
+# PRODUCTIVITY INSIGHTS
+# =====================================
+
+class ProductivityInsight(BaseModel):
+
+    category: Literal[
+        "task",
+        "study",
+        "goal",
+        "reminder",
+        "planner",
+        "general"
+    ]
+
+    priority: Literal[
+        "low",
+        "medium",
+        "high"
+    ]
+
+    title: str
+
+    message: str
+
+
+# =====================================
+# PRODUCTIVITY ANALYTICS
+# =====================================
+
+class ProductivityAnalyticsResponse(BaseModel):
+
+    tasks: TaskStatistics
+
+    study: StudyStatistics
+
+    goals: GoalStatistics
+
+    reminders: ReminderStatistics
+
+    study_plans: StudyPlanStatistics
+
+    weekly_activity: list[DailyStudyActivity] = Field(
+        default_factory=list
+    )
+
+    monthly_activity: list[DailyStudyActivity] = Field(
+        default_factory=list
+    )
+
+    category_activity: list[CategoryStudyActivity] = Field(
+        default_factory=list
+    )
+
+    insights: list[ProductivityInsight] = Field(
+        default_factory=list
+    )
+
+
+# =====================================
+# PRODUCTIVITY OVERVIEW
+# =====================================
+
+class ProductivityOverviewResponse(BaseModel):
+
+    tasks: list[TaskResponse] = Field(
+        default_factory=list
+    )
+
+    study_sessions: list[StudySessionResponse] = Field(
+        default_factory=list
+    )
+
+    goals: list[GoalResponse] = Field(
+        default_factory=list
+    )
+
+    reminders: list[ReminderResponse] = Field(
+        default_factory=list
+    )
+
+    study_plans: list[StudyPlanResponse] = Field(
+        default_factory=list
+    )
+
+    analytics: ProductivityAnalyticsResponse
+========== app/schemas/productivity_settings.py ==========
+from datetime import datetime
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class ProductivitySettingsBase(BaseModel):
+
+    model_config = ConfigDict(extra="forbid")
+
+    daily_study_goal: int = Field(
+        default=360, ge=1, le=1440
+    )
+
+    weekly_study_goal: int = Field(
+        default=1800, ge=1, le=10080
+    )
+
+    focus_duration: int = Field(
+        default=25, ge=1, le=120
+    )
+
+    short_break_duration: int = Field(
+        default=5, ge=1, le=60
+    )
+
+    long_break_duration: int = Field(
+        default=15, ge=1, le=120
+    )
+
+    sessions_before_long_break: int = Field(
+        default=4, ge=1, le=10
+    )
+
+
+class ProductivitySettingsCreate(
+    ProductivitySettingsBase
+):
+    pass
+
+
+class ProductivitySettingsUpdate(BaseModel):
+
+    model_config = ConfigDict(extra="forbid")
+
+    daily_study_goal: int | None = Field(
+        default=None, ge=1, le=1440
+    )
+
+    weekly_study_goal: int | None = Field(
+        default=None, ge=1, le=10080
+    )
+
+    focus_duration: int | None = Field(
+        default=None, ge=1, le=120
+    )
+
+    short_break_duration: int | None = Field(
+        default=None, ge=1, le=60
+    )
+
+    long_break_duration: int | None = Field(
+        default=None, ge=1, le=120
+    )
+
+    sessions_before_long_break: int | None = Field(
+        default=None, ge=1, le=10
+    )
+
+
+class ProductivitySettingsResponse(
+    ProductivitySettingsBase
+):
+
+    model_config = ConfigDict(
+        from_attributes=True
+    )
+
+    settings_id: int
+    user_id: int
+    created_at: datetime
+    updated_at: datetime
+========== app/repositories/productivity_repository.py ==========
+from sqlalchemy import select
+from sqlalchemy.orm import Session, selectinload
+
+from app.models.productivity import (
+    Task,
+    Goal,
+    Reminder,
+    StudySession,
+    StudyPlan,
+    StudyPlanItem
+)
+
+
+# ==========================================
+# 1. TASK OPERATIONS
+# ==========================================
+
+def get_tasks(
+    db: Session,
+    user_id: int,
+    status: str | None = None,
+    category: str | None = None,
+    priority: str | None = None
+):
+
+    statement = select(Task).where(
+        Task.user_id == user_id
+    )
+
+    if status is not None:
+        statement = statement.where(
+            Task.status == status
+        )
+
+    if category is not None:
+        statement = statement.where(
+            Task.category == category
+        )
+
+    if priority is not None:
+        statement = statement.where(
+            Task.priority == priority
+        )
+
+    statement = statement.order_by(
+        Task.created_at.desc()
+    )
+
+    return list(db.scalars(statement).all())
+
+
+def get_task_by_id(
+    db: Session,
+    task_id: int,
+    user_id: int
+):
+
+    statement = select(Task).where(
+        Task.task_id == task_id,
+        Task.user_id == user_id
+    )
+
+    return db.scalar(statement)
+
+
+def create_task(
+    db: Session,
+    user_id: int,
+    data: dict
+):
+
+    task = Task(
+        user_id=user_id,
+        **data
+    )
+
+    db.add(task)
+    db.flush()
+
+    return task
+
+
+# ==========================================
+# 2. GOAL OPERATIONS
+# ==========================================
+
+def get_goals(
+    db: Session,
+    user_id: int,
+    status: str | None = None,
+    category: str | None = None,
+    goal_type: str | None = None
+):
+
+    statement = select(Goal).where(
+        Goal.user_id == user_id
+    )
+
+    if status is not None:
+        statement = statement.where(
+            Goal.status == status
+        )
+
+    if category is not None:
+        statement = statement.where(
+            Goal.category == category
+        )
+
+    if goal_type is not None:
+        statement = statement.where(
+            Goal.goal_type == goal_type
+        )
+
+    statement = statement.order_by(
+        Goal.created_at.desc()
+    )
+
+    return list(db.scalars(statement).all())
+
+
+def get_goal_by_id(
+    db: Session,
+    goal_id: int,
+    user_id: int
+):
+
+    statement = select(Goal).where(
+        Goal.goal_id == goal_id,
+        Goal.user_id == user_id
+    )
+
+    return db.scalar(statement)
+
+
+def create_goal(
+    db: Session,
+    user_id: int,
+    data: dict
+):
+
+    goal = Goal(
+        user_id=user_id,
+        **data
+    )
+
+    db.add(goal)
+    db.flush()
+
+    return goal
+
+
+# ==========================================
+# 3. REMINDER OPERATIONS
+# ==========================================
+
+def get_reminders(
+    db: Session,
+    user_id: int,
+    status: str | None = None,
+    reminder_type: str | None = None
+):
+
+    statement = select(Reminder).where(
+        Reminder.user_id == user_id
+    )
+
+    if status is not None:
+        statement = statement.where(
+            Reminder.status == status
+        )
+
+    if reminder_type is not None:
+        statement = statement.where(
+            Reminder.reminder_type == reminder_type
+        )
+
+    statement = statement.order_by(
+        Reminder.reminder_time.asc()
+    )
+
+    return list(db.scalars(statement).all())
+
+
+def get_reminder_by_id(
+    db: Session,
+    reminder_id: int,
+    user_id: int
+):
+
+    statement = select(Reminder).where(
+        Reminder.reminder_id == reminder_id,
+        Reminder.user_id == user_id
+    )
+
+    return db.scalar(statement)
+
+
+def create_reminder(
+    db: Session,
+    user_id: int,
+    data: dict
+):
+
+    reminder = Reminder(
+        user_id=user_id,
+        **data
+    )
+
+    db.add(reminder)
+    db.flush()
+
+    return reminder
+
+
+def get_due_reminders(
+    db: Session,
+    user_id: int,
+    current_time
+):
+
+    statement = (
+        select(Reminder)
+        .where(
+            Reminder.user_id == user_id,
+            Reminder.status == "pending",
+            Reminder.reminder_time <= current_time
+        )
+        .order_by(Reminder.reminder_time)
+    )
+
+    return list(db.scalars(statement).all())
+
+
+# ==========================================
+# 4. STUDY SESSION OPERATIONS
+# ==========================================
+
+def get_study_sessions(
+    db: Session,
+    user_id: int,
+    category: str | None = None,
+    session_type: str | None = None,
+    status: str | None = None,
+    start_date=None,
+    end_date=None
+):
+
+    statement = select(StudySession).where(
+        StudySession.user_id == user_id
+    )
+
+    if category is not None:
+        statement = statement.where(
+            StudySession.category == category
+        )
+
+    if session_type is not None:
+        statement = statement.where(
+            StudySession.session_type == session_type
+        )
+
+    if status is not None:
+        statement = statement.where(
+            StudySession.status == status
+        )
+
+    if start_date is not None:
+        statement = statement.where(
+            StudySession.start_time >= start_date
+        )
+
+    if end_date is not None:
+        statement = statement.where(
+            StudySession.start_time < end_date
+        )
+
+    statement = statement.order_by(
+        StudySession.start_time.desc()
+    )
+
+    return list(db.scalars(statement).all())
+
+
+def get_study_session_by_id(
+    db: Session,
+    session_id: int,
+    user_id: int
+):
+
+    statement = select(StudySession).where(
+        StudySession.session_id == session_id,
+        StudySession.user_id == user_id
+    )
+
+    return db.scalar(statement)
+
+
+def get_ongoing_session(
+    db: Session,
+    user_id: int
+):
+
+    statement = (
+        select(StudySession)
+        .where(
+            StudySession.user_id == user_id,
+            StudySession.status == "ongoing"
+        )
+        .order_by(StudySession.start_time.desc())
+        .limit(1)
+    )
+
+    return db.scalar(statement)
+
+
+def create_study_session(
+    db: Session,
+    user_id: int,
+    data: dict
+):
+
+    session = StudySession(
+        user_id=user_id,
+        **data
+    )
+
+    db.add(session)
+    db.flush()
+
+    return session
+
+
+# ==========================================
+# 5. STUDY PLAN OPERATIONS
+# ==========================================
+
+def get_study_plans(
+    db: Session,
+    user_id: int,
+    status: str | None = None,
+    plan_type: str | None = None
+):
+
+    statement = (
+        select(StudyPlan)
+        .options(
+            selectinload(StudyPlan.items)
+        )
+        .where(
+            StudyPlan.user_id == user_id
+        )
+    )
+
+    if status is not None:
+        statement = statement.where(
+            StudyPlan.status == status
+        )
+
+    if plan_type is not None:
+        statement = statement.where(
+            StudyPlan.plan_type == plan_type
+        )
+
+    statement = statement.order_by(
+        StudyPlan.start_date.desc()
+    )
+
+    return list(db.scalars(statement).all())
+
+
+def get_study_plan_by_id(
+    db: Session,
+    plan_id: int,
+    user_id: int
+):
+
+    statement = (
+        select(StudyPlan)
+        .options(
+            selectinload(StudyPlan.items)
+        )
+        .where(
+            StudyPlan.plan_id == plan_id,
+            StudyPlan.user_id == user_id
+        )
+    )
+
+    return db.scalar(statement)
+
+
+def create_study_plan(
+    db: Session,
+    user_id: int,
+    data: dict
+):
+
+    plan = StudyPlan(
+        user_id=user_id,
+        **data
+    )
+
+    db.add(plan)
+    db.flush()
+
+    return plan
+
+
+# ==========================================
+# 6. STUDY PLAN ITEM OPERATIONS
+# ==========================================
+
+def get_study_plan_items(
+    db: Session,
+    plan_id: int,
+    user_id: int
+):
+
+    statement = (
+        select(StudyPlanItem)
+        .join(StudyPlan)
+        .where(
+            StudyPlanItem.plan_id == plan_id,
+            StudyPlan.user_id == user_id
+        )
+        .order_by(
+            StudyPlanItem.scheduled_date,
+            StudyPlanItem.start_time
+        )
+    )
+
+    return list(db.scalars(statement).all())
+
+
+def get_study_plan_item_by_id(
+    db: Session,
+    item_id: int,
+    user_id: int
+):
+
+    statement = (
+        select(StudyPlanItem)
+        .join(StudyPlan)
+        .where(
+            StudyPlanItem.item_id == item_id,
+            StudyPlan.user_id == user_id
+        )
+    )
+
+    return db.scalar(statement)
+
+
+def create_study_plan_item(
+    db: Session,
+    plan: StudyPlan,
+    data: dict
+):
+
+    item = StudyPlanItem(
+        study_plan=plan,
+        **data
+    )
+
+    db.add(item)
+    db.flush()
+
+    return item
+
+
+def find_study_plan_item_conflict(
+    db: Session,
+    plan_id: int,
+    user_id: int,
+    scheduled_date,
+    start_time,
+    end_time,
+    exclude_id: int | None = None
+):
+
+    statement = (
+        select(StudyPlanItem)
+        .join(StudyPlan)
+        .where(
+            StudyPlanItem.plan_id == plan_id,
+            StudyPlan.user_id == user_id,
+            StudyPlanItem.scheduled_date == scheduled_date,
+            StudyPlanItem.start_time < end_time,
+            StudyPlanItem.end_time > start_time,
+            StudyPlanItem.status != "cancelled"
+        )
+    )
+
+    if exclude_id is not None:
+
+        statement = statement.where(
+            StudyPlanItem.item_id != exclude_id
+        )
+
+    return db.scalar(statement.limit(1))
+
+
+# ==========================================
+# 7. COMMON DATABASE OPERATIONS
+# ==========================================
+
+def update_record(
+    db: Session,
+    record,
+    updates: dict
+):
+
+    for field, value in updates.items():
+
+        setattr(record, field, value)
+
+    db.flush()
+
+    return record
+
+
+def delete_record(
+    db: Session,
+    record
+):
+
+    db.delete(record)
+    db.flush()
+========== app/services/productivity_service.py ==========
+from datetime import datetime
+from typing import Callable
+
+from fastapi import HTTPException
+from pydantic import ValidationError
+
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+from sqlalchemy.orm import Session
+
+from app.repositories import productivity_repository as repository
+
+from app.schemas.task import (
+    TaskCreate,
+    TaskUpdate,
+    TaskResponse
+)
+
+
+# ==========================================
+# COMMON SERVICE UTILITIES
+# ==========================================
+
+def execute_transaction(
+    db: Session,
+    operation: Callable
+):
+
+    try:
+
+        result = operation()
+
+        db.commit()
+
+        return result
+
+    except HTTPException:
+
+        db.rollback()
+        raise
+
+    except ValidationError as exc:
+
+        db.rollback()
+
+        raise HTTPException(
+            status_code=422,
+            detail=exc.errors(
+                include_context=False,
+                include_input=False,
+                include_url=False
+            )
+        ) from exc
+
+    except IntegrityError as exc:
+
+        db.rollback()
+
+        raise HTTPException(
+            status_code=409,
+            detail="Database constraint violation"
+        ) from exc
+
+    except SQLAlchemyError as exc:
+
+        db.rollback()
+
+        raise HTTPException(
+            status_code=500,
+            detail="Database operation failed"
+        ) from exc
+
+    except Exception:
+
+        db.rollback()
+        raise
+
+
+def reject_null_fields(
+    updates: dict,
+    required_fields: set
+):
+
+    for field in required_fields:
+
+        if field in updates and updates[field] is None:
+
+            raise HTTPException(
+                status_code=422,
+                detail=f"{field} cannot be null"
+            )
+
+
+def validate_local_datetime(
+    value: datetime | None,
+    field_name: str
+):
+
+    if value is not None and value.tzinfo is not None:
+
+        raise HTTPException(
+            status_code=422,
+            detail=f"{field_name} must be a local datetime"
+        )
+
+
+# ==========================================
+# TASK MANAGEMENT
+# ==========================================
+
+def require_task(
+    db: Session,
+    user_id: int,
+    task_id: int
+):
+
+    task = repository.get_task_by_id(
+        db,
+        task_id,
+        user_id
+    )
+
+    if task is None:
+
+        raise HTTPException(
+            status_code=404,
+            detail="Task not found"
+        )
+
+    return task
+
+
+def list_tasks(
+    db: Session,
+    user_id: int,
+    status: str | None = None,
+    category: str | None = None,
+    priority: str | None = None
+):
+
+    tasks = repository.get_tasks(
+        db,
+        user_id,
+        status=status,
+        category=category,
+        priority=priority
+    )
+
+    return [
+        TaskResponse.model_validate(task)
+        for task in tasks
+    ]
+
+
+def get_task(
+    db: Session,
+    user_id: int,
+    task_id: int
+):
+
+    task = require_task(
+        db,
+        user_id,
+        task_id
+    )
+
+    return TaskResponse.model_validate(task)
+
+
+def create_task(
+    db: Session,
+    user_id: int,
+    data: TaskCreate
+):
+
+    def operation():
+
+        payload = data.model_dump()
+
+        validate_local_datetime(
+            payload.get("deadline"),
+            "deadline"
+        )
+
+        payload["completed_at"] = (
+            datetime.now()
+            if payload["status"] == "completed"
+            else None
+        )
+
+        task = repository.create_task(
+            db,
+            user_id,
+            payload
+        )
+
+        db.refresh(task)
+
+        return TaskResponse.model_validate(task)
+
+    return execute_transaction(
+        db,
+        operation
+    )
+
+
+def update_task(
+    db: Session,
+    user_id: int,
+    task_id: int,
+    data: TaskUpdate
+):
+
+    def operation():
+
+        task = require_task(
+            db,
+            user_id,
+            task_id
+        )
+
+        updates = data.model_dump(
+            exclude_unset=True
+        )
+
+        reject_null_fields(
+            updates,
+            {
+                "title",
+                "category",
+                "priority",
+                "status"
+            }
+        )
+
+        if "deadline" in updates:
+
+            validate_local_datetime(
+                updates["deadline"],
+                "deadline"
+            )
+
+        if "status" in updates:
+
+            new_status = updates["status"]
+
+            if new_status == "completed":
+
+                updates["completed_at"] = (
+                    task.completed_at
+                    or datetime.now()
+                )
+
+            else:
+
+                updates["completed_at"] = None
+
+        if updates:
+
+            task = repository.update_record(
+                db,
+                task,
+                updates
+            )
+
+            db.refresh(task)
+
+        return TaskResponse.model_validate(task)
+
+    return execute_transaction(
+        db,
+        operation
+    )
+
+
+def update_task_status(
+    db: Session,
+    user_id: int,
+    task_id: int,
+    status: str
+):
+
+    return update_task(
+        db,
+        user_id,
+        task_id,
+        TaskUpdate(status=status)
+    )
+
+
+def delete_task(
+    db: Session,
+    user_id: int,
+    task_id: int
+):
+
+    def operation():
+
+        task = require_task(
+            db,
+            user_id,
+            task_id
+        )
+
+        repository.delete_record(
+            db,
+            task
+        )
+
+    return execute_transaction(
+        db,
+        operation
+    )
+from app.schemas.study_session import (
+    StudySessionBase,
+    StudySessionCreate,
+    StudySessionUpdate,
+    StudySessionComplete,
+    StudySessionResponse
+)
+
+
+# ==========================================
+# STUDY SESSION MANAGEMENT
+# ==========================================
+
+def require_study_session(
+    db: Session,
+    user_id: int,
+    session_id: int
+):
+
+    session = repository.get_study_session_by_id(
+        db,
+        session_id,
+        user_id
+    )
+
+    if session is None:
+
+        raise HTTPException(
+            status_code=404,
+            detail="Study session not found"
+        )
+
+    return session
+
+
+def calculate_session_duration(session):
+
+    if session.end_time is None:
+        return 0
+
+    duration = int(
+        (
+            session.end_time - session.start_time
+        ).total_seconds() / 60
+    )
+
+    return max(
+        0,
+        duration - session.break_minutes
+    )
+
+
+def study_session_response(session):
+
+    response = StudySessionResponse.model_validate(
+        session
+    )
+
+    return response.model_copy(
+        update={
+            "duration_minutes":
+                calculate_session_duration(session)
+        }
+    )
+
+
+def list_study_sessions(
+    db: Session,
+    user_id: int,
+    category: str | None = None,
+    session_type: str | None = None,
+    status: str | None = None,
+    start_date=None,
+    end_date=None
+):
+
+    sessions = repository.get_study_sessions(
+        db,
+        user_id,
+        category=category,
+        session_type=session_type,
+        status=status,
+        start_date=start_date,
+        end_date=end_date
+    )
+
+    return [
+        study_session_response(session)
+        for session in sessions
+    ]
+
+
+def get_study_session(
+    db: Session,
+    user_id: int,
+    session_id: int
+):
+
+    session = require_study_session(
+        db,
+        user_id,
+        session_id
+    )
+
+    return study_session_response(session)
+
+
+def get_ongoing_study_session(
+    db: Session,
+    user_id: int
+):
+
+    session = repository.get_ongoing_session(
+        db,
+        user_id
+    )
+
+    if session is None:
+        return None
+
+    return study_session_response(session)
+
+
+def ensure_no_ongoing_session(
+    db: Session,
+    user_id: int,
+    exclude_id: int | None = None
+):
+
+    sessions = repository.get_study_sessions(
+        db,
+        user_id,
+        status="ongoing"
+    )
+
+    for session in sessions:
+
+        if session.session_id != exclude_id:
+
+            raise HTTPException(
+                status_code=409,
+                detail="An ongoing study session already exists"
+            )
+
+
+def create_study_session(
+    db: Session,
+    user_id: int,
+    data: StudySessionCreate
+):
+
+    def operation():
+
+        payload = data.model_dump()
+
+        if payload["status"] == "ongoing":
+
+            if payload["end_time"] is not None:
+
+                raise HTTPException(
+                    status_code=422,
+                    detail="Ongoing sessions cannot have an end time"
+                )
+
+            ensure_no_ongoing_session(
+                db,
+                user_id
+            )
+
+        session = repository.create_study_session(
+            db,
+            user_id,
+            payload
+        )
+
+        db.refresh(session)
+
+        return study_session_response(session)
+
+    return execute_transaction(
+        db,
+        operation
+    )
+
+
+def update_study_session(
+    db: Session,
+    user_id: int,
+    session_id: int,
+    data: StudySessionUpdate
+):
+
+    def operation():
+
+        session = require_study_session(
+            db,
+            user_id,
+            session_id
+        )
+
+        updates = data.model_dump(
+            exclude_unset=True
+        )
+
+        reject_null_fields(
+            updates,
+            {
+                "title",
+                "category",
+                "session_type",
+                "start_time",
+                "break_minutes",
+                "status"
+            }
+        )
+
+        current_data = (
+            StudySessionBase
+            .model_validate(
+                session,
+                from_attributes=True
+            )
+            .model_dump()
+        )
+
+        current_data.update(updates)
+
+        validated = StudySessionBase.model_validate(
+            current_data
+        )
+
+        if validated.status == "ongoing":
+
+            if validated.end_time is not None:
+
+                raise HTTPException(
+                    status_code=422,
+                    detail="Ongoing sessions cannot have an end time"
+                )
+
+            ensure_no_ongoing_session(
+                db,
+                user_id,
+                exclude_id=session_id
+            )
+
+        if updates:
+
+            session = repository.update_record(
+                db,
+                session,
+                updates
+            )
+
+            db.refresh(session)
+
+        return study_session_response(session)
+
+    return execute_transaction(
+        db,
+        operation
+    )
+
+
+def complete_study_session(
+    db: Session,
+    user_id: int,
+    session_id: int,
+    data: StudySessionComplete
+):
+
+    session = require_study_session(
+        db,
+        user_id,
+        session_id
+    )
+
+    if session.status == "completed":
+
+        return study_session_response(session)
+
+    if session.status == "cancelled":
+
+        raise HTTPException(
+            status_code=409,
+            detail="Cancelled session cannot be completed"
+        )
+
+    updates = data.model_dump(
+        exclude_unset=True
+    )
+
+    updates["status"] = "completed"
+
+    return update_study_session(
+        db,
+        user_id,
+        session_id,
+        StudySessionUpdate(**updates)
+    )
+
+
+def cancel_study_session(
+    db: Session,
+    user_id: int,
+    session_id: int
+):
+
+    session = require_study_session(
+        db,
+        user_id,
+        session_id
+    )
+
+    if session.status == "completed":
+
+        raise HTTPException(
+            status_code=409,
+            detail="Completed session cannot be cancelled"
+        )
+
+    return update_study_session(
+        db,
+        user_id,
+        session_id,
+        StudySessionUpdate(
+            status="cancelled"
+        )
+    )
+
+
+def delete_study_session(
+    db: Session,
+    user_id: int,
+    session_id: int
+):
+
+    def operation():
+
+        session = require_study_session(
+            db,
+            user_id,
+            session_id
+        )
+
+        repository.delete_record(
+            db,
+            session
+        )
+
+    return execute_transaction(
+        db,
+        operation
+    )
+from decimal import Decimal
+
+from app.schemas.goal import (
+    GoalBase,
+    GoalCreate,
+    GoalUpdate,
+    GoalResponse
+)
+
+
+# ==========================================
+# GOAL MANAGEMENT
+# ==========================================
+
+def require_goal(
+    db: Session,
+    user_id: int,
+    goal_id: int
+):
+
+    goal = repository.get_goal_by_id(
+        db,
+        goal_id,
+        user_id
+    )
+
+    if goal is None:
+
+        raise HTTPException(
+            status_code=404,
+            detail="Goal not found"
+        )
+
+    return goal
+
+
+def normalize_goal_status(
+    progress,
+    status
+):
+
+    progress = Decimal(str(progress))
+
+    if status == "cancelled":
+        return "cancelled"
+
+    if progress >= 100:
+        return "completed"
+
+    if progress > 0:
+        return "in_progress"
+
+    return "pending"
+
+
+def list_goals(
+    db: Session,
+    user_id: int,
+    status: str | None = None,
+    category: str | None = None,
+    goal_type: str | None = None
+):
+
+    goals = repository.get_goals(
+        db,
+        user_id,
+        status=status,
+        category=category,
+        goal_type=goal_type
+    )
+
+    return [
+        GoalResponse.model_validate(goal)
+        for goal in goals
+    ]
+
+
+def get_goal(
+    db: Session,
+    user_id: int,
+    goal_id: int
+):
+
+    goal = require_goal(
+        db,
+        user_id,
+        goal_id
+    )
+
+    return GoalResponse.model_validate(goal)
+
+
+def create_goal(
+    db: Session,
+    user_id: int,
+    data: GoalCreate
+):
+
+    def operation():
+
+        payload = data.model_dump()
+
+        if payload["status"] == "completed":
+
+            payload["progress_percentage"] = Decimal("100")
+
+        payload["status"] = normalize_goal_status(
+            payload["progress_percentage"],
+            payload["status"]
+        )
+
+        payload["completed_at"] = (
+            datetime.now()
+            if payload["status"] == "completed"
+            else None
+        )
+
+        goal = repository.create_goal(
+            db,
+            user_id,
+            payload
+        )
+
+        db.refresh(goal)
+
+        return GoalResponse.model_validate(goal)
+
+    return execute_transaction(
+        db,
+        operation
+    )
+
+
+def update_goal(
+    db: Session,
+    user_id: int,
+    goal_id: int,
+    data: GoalUpdate
+):
+
+    def operation():
+
+        goal = require_goal(
+            db,
+            user_id,
+            goal_id
+        )
+
+        updates = data.model_dump(
+            exclude_unset=True
+        )
+
+        reject_null_fields(
+            updates,
+            {
+                "title",
+                "category",
+                "goal_type",
+                "start_date",
+                "progress_percentage",
+                "priority",
+                "status"
+            }
+        )
+
+        if not updates:
+            return GoalResponse.model_validate(goal)
+
+        current_data = GoalBase.model_validate(
+            goal,
+            from_attributes=True
+        ).model_dump()
+
+        current_data.update(updates)
+
+        if updates.get("status") == "completed":
+
+            current_data["progress_percentage"] = Decimal("100")
+
+        elif updates.get("status") == "pending":
+
+            current_data["progress_percentage"] = Decimal("0")
+
+        validated = GoalBase.model_validate(
+            current_data
+        )
+
+        payload = validated.model_dump()
+
+        payload["status"] = normalize_goal_status(
+            payload["progress_percentage"],
+            payload["status"]
+        )
+
+        if payload["status"] == "completed":
+
+            payload["completed_at"] = (
+                goal.completed_at
+                or datetime.now()
+            )
+
+        else:
+
+            payload["completed_at"] = None
+
+        goal = repository.update_record(
+            db,
+            goal,
+            payload
+        )
+
+        db.refresh(goal)
+
+        return GoalResponse.model_validate(goal)
+
+    return execute_transaction(
+        db,
+        operation
+    )
+
+
+def update_goal_progress(
+    db: Session,
+    user_id: int,
+    goal_id: int,
+    progress_percentage: Decimal
+):
+
+    goal = require_goal(
+        db,
+        user_id,
+        goal_id
+    )
+
+    if goal.status == "cancelled":
+
+        raise HTTPException(
+            status_code=409,
+            detail="Reopen cancelled goal before updating progress"
+        )
+
+    return update_goal(
+        db,
+        user_id,
+        goal_id,
+        GoalUpdate(
+            progress_percentage=progress_percentage
+        )
+    )
+
+
+def delete_goal(
+    db: Session,
+    user_id: int,
+    goal_id: int
+):
+
+    def operation():
+
+        goal = require_goal(
+            db,
+            user_id,
+            goal_id
+        )
+
+        repository.delete_record(
+            db,
+            goal
+        )
+
+    return execute_transaction(
+        db,
+        operation
+    )   
+from app.schemas.reminder import (
+    ReminderCreate,
+    ReminderUpdate,
+    ReminderResponse
+)
+
+
+# ==========================================
+# REMINDER MANAGEMENT
+# ==========================================
+
+def require_reminder(
+    db: Session,
+    user_id: int,
+    reminder_id: int
+):
+
+    reminder = repository.get_reminder_by_id(
+        db,
+        reminder_id,
+        user_id
+    )
+
+    if reminder is None:
+
+        raise HTTPException(
+            status_code=404,
+            detail="Reminder not found"
+        )
+
+    return reminder
+
+
+def list_reminders(
+    db: Session,
+    user_id: int,
+    status: str | None = None,
+    reminder_type: str | None = None
+):
+
+    reminders = repository.get_reminders(
+        db,
+        user_id,
+        status=status,
+        reminder_type=reminder_type
+    )
+
+    return [
+        ReminderResponse.model_validate(reminder)
+        for reminder in reminders
+    ]
+
+
+def get_reminder(
+    db: Session,
+    user_id: int,
+    reminder_id: int
+):
+
+    reminder = require_reminder(
+        db,
+        user_id,
+        reminder_id
+    )
+
+    return ReminderResponse.model_validate(reminder)
+
+
+def list_due_reminders(
+    db: Session,
+    user_id: int
+):
+
+    reminders = repository.get_due_reminders(
+        db,
+        user_id,
+        datetime.now()
+    )
+
+    return [
+        ReminderResponse.model_validate(reminder)
+        for reminder in reminders
+    ]
+
+
+def create_reminder(
+    db: Session,
+    user_id: int,
+    data: ReminderCreate
+):
+
+    def operation():
+
+        payload = data.model_dump()
+
+        validate_local_datetime(
+            payload["reminder_time"],
+            "reminder_time"
+        )
+
+        if payload["reminder_time"] <= datetime.now():
+
+            raise HTTPException(
+                status_code=422,
+                detail="Reminder time must be in the future"
+            )
+
+        if payload["notification_type"] != "in_app":
+
+            raise HTTPException(
+                status_code=422,
+                detail="Only in-app reminders are currently supported"
+            )
+
+        payload["status"] = "pending"
+        payload["sent_at"] = None
+
+        reminder = repository.create_reminder(
+            db,
+            user_id,
+            payload
+        )
+
+        db.refresh(reminder)
+
+        return ReminderResponse.model_validate(
+            reminder
+        )
+
+    return execute_transaction(
+        db,
+        operation
+    )
+
+
+def update_reminder(
+    db: Session,
+    user_id: int,
+    reminder_id: int,
+    data: ReminderUpdate
+):
+
+    def operation():
+
+        reminder = require_reminder(
+            db,
+            user_id,
+            reminder_id
+        )
+
+        updates = data.model_dump(
+            exclude_unset=True
+        )
+
+        reject_null_fields(
+            updates,
+            {
+                "title",
+                "reminder_type",
+                "reminder_time",
+                "notification_type"
+            }
+        )
+
+        if "notification_type" in updates:
+
+            if updates["notification_type"] != "in_app":
+
+                raise HTTPException(
+                    status_code=422,
+                    detail="Only in-app reminders are currently supported"
+                )
+
+        if "reminder_time" in updates:
+
+            validate_local_datetime(
+                updates["reminder_time"],
+                "reminder_time"
+            )
+
+            if updates["reminder_time"] <= datetime.now():
+
+                raise HTTPException(
+                    status_code=422,
+                    detail="Reminder time must be in the future"
+                )
+
+            # Rescheduling reactivates the reminder.
+
+            updates["status"] = "pending"
+            updates["sent_at"] = None
+
+        if updates:
+
+            reminder = repository.update_record(
+                db,
+                reminder,
+                updates
+            )
+
+            db.refresh(reminder)
+
+        return ReminderResponse.model_validate(
+            reminder
+        )
+
+    return execute_transaction(
+        db,
+        operation
+    )
+
+
+def update_reminder_status(
+    db: Session,
+    user_id: int,
+    reminder_id: int,
+    status: str
+):
+
+    def operation():
+
+        reminder = require_reminder(
+            db,
+            user_id,
+            reminder_id
+        )
+
+        if status not in {
+            "pending",
+            "sent",
+            "cancelled"
+        }:
+
+            raise HTTPException(
+                status_code=422,
+                detail="Invalid reminder status"
+            )
+
+        if status == reminder.status:
+
+            return ReminderResponse.model_validate(
+                reminder
+            )
+
+        if status == "sent":
+
+            if reminder.status == "cancelled":
+
+                raise HTTPException(
+                    status_code=409,
+                    detail="Cancelled reminder cannot be marked as sent"
+                )
+
+            if reminder.reminder_time > datetime.now():
+
+                raise HTTPException(
+                    status_code=422,
+                    detail="Reminder is not due yet"
+                )
+
+        if status == "pending":
+
+            if reminder.reminder_time <= datetime.now():
+
+                raise HTTPException(
+                    status_code=422,
+                    detail="Reschedule reminder to a future time first"
+                )
+
+        updates = {
+            "status": status,
+            "sent_at": (
+                datetime.now()
+                if status == "sent"
+                else None
+            )
+        }
+
+        reminder = repository.update_record(
+            db,
+            reminder,
+            updates
+        )
+
+        db.refresh(reminder)
+
+        return ReminderResponse.model_validate(
+            reminder
+        )
+
+    return execute_transaction(
+        db,
+        operation
+    )
+
+
+def delete_reminder(
+    db: Session,
+    user_id: int,
+    reminder_id: int
+):
+
+    def operation():
+
+        reminder = require_reminder(
+            db,
+            user_id,
+            reminder_id
+        )
+
+        repository.delete_record(
+            db,
+            reminder
+        )
+
+    return execute_transaction(
+        db,
+        operation
+    )
+from app.schemas.study_plan import (
+    StudyPlanBase,
+    StudyPlanCreate,
+    StudyPlanUpdate,
+    StudyPlanResponse,
+    StudyPlanItemBase,
+    StudyPlanItemCreate,
+    StudyPlanItemUpdate,
+    StudyPlanItemResponse
+)
+
+
+# ==========================================
+# STUDY PLAN MANAGEMENT
+# ==========================================
+
+def require_study_plan(
+    db: Session,
+    user_id: int,
+    plan_id: int
+):
+
+    plan = repository.get_study_plan_by_id(
+        db,
+        plan_id,
+        user_id
+    )
+
+    if plan is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Study plan not found"
+        )
+
+    return plan
+
+
+def require_study_plan_item(
+    db: Session,
+    user_id: int,
+    item_id: int
+):
+
+    item = repository.get_study_plan_item_by_id(
+        db,
+        item_id,
+        user_id
+    )
+
+    if item is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Study plan item not found"
+        )
+
+    return item
+
+
+def ensure_plan_editable(plan):
+
+    if plan.status in {"completed", "cancelled"}:
+
+        raise HTTPException(
+            status_code=409,
+            detail="Reopen the study plan before editing"
+        )
+
+
+def study_plan_response(plan):
+
+    response = StudyPlanResponse.model_validate(plan)
+
+    items = sorted(
+        response.items,
+        key=lambda item: (
+            item.scheduled_date,
+            item.start_time
+        )
+    )
+
+    return response.model_copy(
+        update={"items": items}
+    )
+
+
+def validate_plan_item(
+    db: Session,
+    user_id: int,
+    plan,
+    data,
+    exclude_id: int | None = None
+):
+
+    if not (
+        plan.start_date
+        <= data.scheduled_date
+        <= plan.end_date
+    ):
+
+        raise HTTPException(
+            status_code=422,
+            detail="Scheduled date is outside study plan dates"
+        )
+
+    if data.status == "cancelled":
+        return
+
+    conflict = repository.find_study_plan_item_conflict(
+        db,
+        plan.plan_id,
+        user_id,
+        data.scheduled_date,
+        data.start_time,
+        data.end_time,
+        exclude_id=exclude_id
+    )
+
+    if conflict is not None:
+
+        raise HTTPException(
+            status_code=409,
+            detail=f"Schedule conflicts with {conflict.title}"
+        )
+
+
+def list_study_plans(
+    db: Session,
+    user_id: int,
+    status: str | None = None,
+    plan_type: str | None = None
+):
+
+    plans = repository.get_study_plans(
+        db,
+        user_id,
+        status=status,
+        plan_type=plan_type
+    )
+
+    return [
+        study_plan_response(plan)
+        for plan in plans
+    ]
+
+
+def get_study_plan(
+    db: Session,
+    user_id: int,
+    plan_id: int
+):
+
+    plan = require_study_plan(
+        db,
+        user_id,
+        plan_id
+    )
+
+    return study_plan_response(plan)
+
+
+def create_study_plan(
+    db: Session,
+    user_id: int,
+    data: StudyPlanCreate
+):
+
+    def operation():
+
+        payload = data.model_dump(
+            exclude={"items"}
+        )
+
+        if payload["status"] == "completed":
+
+            if any(
+                item.status not in {
+                    "completed",
+                    "skipped",
+                    "cancelled"
+                }
+                for item in data.items
+            ):
+                raise HTTPException(
+                    status_code=422,
+                    detail="Completed plan contains unfinished items"
+                )
+
+        plan = repository.create_study_plan(
+            db,
+            user_id,
+            payload
+        )
+
+        for item_data in data.items:
+
+            validate_plan_item(
+                db,
+                user_id,
+                plan,
+                item_data
+            )
+
+            item_payload = item_data.model_dump()
+
+            item_payload["completed_at"] = (
+                datetime.now()
+                if item_data.status == "completed"
+                else None
+            )
+
+            repository.create_study_plan_item(
+                db,
+                plan,
+                item_payload
+            )
+
+        db.refresh(plan)
+
+        return study_plan_response(plan)
+
+    return execute_transaction(
+        db,
+        operation
+    )
+
+
+def update_study_plan(
+    db: Session,
+    user_id: int,
+    plan_id: int,
+    data: StudyPlanUpdate
+):
+
+    def operation():
+
+        plan = require_study_plan(
+            db,
+            user_id,
+            plan_id
+        )
+
+        updates = data.model_dump(
+            exclude_unset=True
+        )
+
+        reject_null_fields(
+            updates,
+            {
+                "title",
+                "category",
+                "plan_type",
+                "start_date",
+                "end_date",
+                "target_study_minutes",
+                "status"
+            }
+        )
+
+        if not updates:
+            return study_plan_response(plan)
+
+        if (
+            plan.status in {"completed", "cancelled"}
+            and set(updates) != {"status"}
+        ):
+            ensure_plan_editable(plan)
+
+        current_data = StudyPlanBase.model_validate(
+            plan,
+            from_attributes=True
+        ).model_dump()
+
+        current_data.update(updates)
+
+        validated = StudyPlanBase.model_validate(
+            current_data
+        )
+
+        for item in plan.items:
+
+            if not (
+                validated.start_date
+                <= item.scheduled_date
+                <= validated.end_date
+            ):
+
+                raise HTTPException(
+                    status_code=422,
+                    detail="New plan dates exclude existing items"
+                )
+
+        if validated.status == "completed":
+
+            unfinished_items = [
+                item
+                for item in plan.items
+                if item.status in {
+                    "pending",
+                    "in_progress"
+                }
+            ]
+
+            if unfinished_items:
+
+                raise HTTPException(
+                    status_code=409,
+                    detail="Complete or skip unfinished items first"
+                )
+
+        plan = repository.update_record(
+            db,
+            plan,
+            validated.model_dump()
+        )
+
+        db.refresh(plan)
+
+        return study_plan_response(plan)
+
+    return execute_transaction(
+        db,
+        operation
+    )
+
+
+def update_study_plan_status(
+    db: Session,
+    user_id: int,
+    plan_id: int,
+    status: str
+):
+
+    return update_study_plan(
+        db,
+        user_id,
+        plan_id,
+        StudyPlanUpdate(status=status)
+    )
+
+
+def delete_study_plan(
+    db: Session,
+    user_id: int,
+    plan_id: int
+):
+
+    def operation():
+
+        plan = require_study_plan(
+            db,
+            user_id,
+            plan_id
+        )
+
+        repository.delete_record(
+            db,
+            plan
+        )
+
+    return execute_transaction(
+        db,
+        operation
+    )
+
+
+# ==========================================
+# STUDY PLAN ITEM MANAGEMENT
+# ==========================================
+
+def list_study_plan_items(
+    db: Session,
+    user_id: int,
+    plan_id: int
+):
+
+    require_study_plan(
+        db,
+        user_id,
+        plan_id
+    )
+
+    items = repository.get_study_plan_items(
+        db,
+        plan_id,
+        user_id
+    )
+
+    return [
+        StudyPlanItemResponse.model_validate(item)
+        for item in items
+    ]
+
+
+def create_study_plan_item(
+    db: Session,
+    user_id: int,
+    plan_id: int,
+    data: StudyPlanItemCreate
+):
+
+    def operation():
+
+        plan = require_study_plan(
+            db,
+            user_id,
+            plan_id
+        )
+
+        ensure_plan_editable(plan)
+
+        validate_plan_item(
+            db,
+            user_id,
+            plan,
+            data
+        )
+
+        payload = data.model_dump()
+
+        payload["completed_at"] = (
+            datetime.now()
+            if data.status == "completed"
+            else None
+        )
+
+        item = repository.create_study_plan_item(
+            db,
+            plan,
+            payload
+        )
+
+        db.refresh(item)
+
+        return StudyPlanItemResponse.model_validate(
+            item
+        )
+
+    return execute_transaction(
+        db,
+        operation
+    )
+
+
+def update_study_plan_item(
+    db: Session,
+    user_id: int,
+    item_id: int,
+    data: StudyPlanItemUpdate
+):
+
+    def operation():
+
+        item = require_study_plan_item(
+            db,
+            user_id,
+            item_id
+        )
+
+        plan = require_study_plan(
+            db,
+            user_id,
+            item.plan_id
+        )
+
+        ensure_plan_editable(plan)
+
+        updates = data.model_dump(
+            exclude_unset=True
+        )
+
+        reject_null_fields(
+            updates,
+            {
+                "title",
+                "scheduled_date",
+                "start_time",
+                "end_time",
+                "priority",
+                "status"
+            }
+        )
+
+        if not updates:
+
+            return StudyPlanItemResponse.model_validate(
+                item
+            )
+
+        current_data = StudyPlanItemBase.model_validate(
+            item,
+            from_attributes=True
+        ).model_dump()
+
+        current_data.update(updates)
+
+        validated = StudyPlanItemBase.model_validate(
+            current_data
+        )
+
+        validate_plan_item(
+            db,
+            user_id,
+            plan,
+            validated,
+            exclude_id=item_id
+        )
+
+        payload = validated.model_dump()
+
+        payload["completed_at"] = (
+            item.completed_at or datetime.now()
+            if validated.status == "completed"
+            else None
+        )
+
+        item = repository.update_record(
+            db,
+            item,
+            payload
+        )
+
+        db.refresh(item)
+
+        return StudyPlanItemResponse.model_validate(
+            item
+        )
+
+    return execute_transaction(
+        db,
+        operation
+    )
+
+
+def update_study_plan_item_status(
+    db: Session,
+    user_id: int,
+    item_id: int,
+    status: str
+):
+
+    return update_study_plan_item(
+        db,
+        user_id,
+        item_id,
+        StudyPlanItemUpdate(status=status)
+    )
+
+
+def delete_study_plan_item(
+    db: Session,
+    user_id: int,
+    item_id: int
+):
+
+    def operation():
+
+        item = require_study_plan_item(
+            db,
+            user_id,
+            item_id
+        )
+
+        plan = require_study_plan(
+            db,
+            user_id,
+            item.plan_id
+        )
+
+        ensure_plan_editable(plan)
+
+        repository.delete_record(
+            db,
+            item
+        )
+
+    return execute_transaction(
+        db,
+        operation
+    )
+========== app/services/productivity_analytics_service.py ==========
+from collections import defaultdict
+from datetime import date, datetime, timedelta
+
+from sqlalchemy.orm import Session
+
+from app.repositories import productivity_repository as repository
+
+from app.services.productivity_service import (
+    calculate_session_duration,
+    study_session_response,
+    study_plan_response
+)
+
+from app.schemas.task import TaskResponse
+from app.schemas.goal import GoalResponse
+from app.schemas.reminder import ReminderResponse
+
+from app.schemas.productivity import (
+    TaskStatistics,
+    StudyStatistics,
+    GoalStatistics,
+    ReminderStatistics,
+    StudyPlanStatistics,
+    DailyStudyActivity,
+    CategoryStudyActivity,
+    ProductivityInsight,
+    ProductivityAnalyticsResponse,
+    ProductivityOverviewResponse
+)
+
+
+# ==========================================
+# COMMON ANALYTICS UTILITIES
+# ==========================================
+
+def calculate_percentage(value, total):
+
+    if total <= 0:
+        return 0.0
+
+    return round((value / total) * 100, 2)
+
+
+def get_completed_sessions(sessions):
+
+    return [
+        session
+        for session in sessions
+        if session.status == "completed"
+        and session.end_time is not None
+    ]
+
+
+# ==========================================
+# TASK ANALYTICS
+# ==========================================
+
+def calculate_task_statistics(tasks, now):
+
+    total = len(tasks)
+
+    pending = sum(
+        task.status == "pending"
+        for task in tasks
+    )
+
+    in_progress = sum(
+        task.status == "in_progress"
+        for task in tasks
+    )
+
+    completed = sum(
+        task.status == "completed"
+        for task in tasks
+    )
+
+    cancelled = sum(
+        task.status == "cancelled"
+        for task in tasks
+    )
+
+    overdue = sum(
+        task.deadline is not None
+        and task.deadline < now
+        and task.status in {
+            "pending",
+            "in_progress"
+        }
+        for task in tasks
+    )
+
+    high_priority = sum(
+        task.priority in {"high", "urgent"}
+        and task.status in {
+            "pending",
+            "in_progress"
+        }
+        for task in tasks
+    )
+
+    return TaskStatistics(
+        total_tasks=total,
+        pending_tasks=pending,
+        in_progress_tasks=in_progress,
+        completed_tasks=completed,
+        cancelled_tasks=cancelled,
+        overdue_tasks=overdue,
+        high_priority_tasks=high_priority,
+        completion_percentage=calculate_percentage(
+            completed,
+            total - cancelled
+        )
+    )
+
+
+# ==========================================
+# STUDY STREAKS
+# ==========================================
+
+def calculate_study_streaks(sessions, today):
+
+    study_dates = {
+        session.start_time.date()
+        for session in get_completed_sessions(sessions)
+        if calculate_session_duration(session) > 0
+        and session.start_time.date() <= today
+    }
+
+    if not study_dates:
+        return 0, 0
+
+    current_streak = 0
+
+    current_date = today
+
+    # Today's session may not be completed yet.
+
+    if current_date not in study_dates:
+        current_date -= timedelta(days=1)
+
+    while current_date in study_dates:
+
+        current_streak += 1
+
+        current_date -= timedelta(days=1)
+
+    sorted_dates = sorted(study_dates)
+
+    longest_streak = 1
+    running_streak = 1
+
+    for index in range(1, len(sorted_dates)):
+
+        difference = (
+            sorted_dates[index]
+            - sorted_dates[index - 1]
+        ).days
+
+        if difference == 1:
+            running_streak += 1
+
+        else:
+            running_streak = 1
+
+        longest_streak = max(
+            longest_streak,
+            running_streak
+        )
+
+    return current_streak, longest_streak
+
+
+# ==========================================
+# STUDY SESSION ANALYTICS
+# ==========================================
+
+def calculate_study_statistics(sessions, today):
+
+    completed = get_completed_sessions(sessions)
+
+    week_start = today - timedelta(
+        days=today.weekday()
+    )
+
+    month_start = today.replace(day=1)
+
+    total_minutes = 0
+    today_minutes = 0
+    weekly_minutes = 0
+    monthly_minutes = 0
+
+    focus_ratings = []
+
+    pomodoro_sessions = 0
+
+    for session in completed:
+
+        duration = calculate_session_duration(
+            session
+        )
+
+        session_date = session.start_time.date()
+
+        total_minutes += duration
+
+        if session_date == today:
+            today_minutes += duration
+
+        if week_start <= session_date <= today:
+            weekly_minutes += duration
+
+        if month_start <= session_date <= today:
+            monthly_minutes += duration
+
+        if session.focus_rating is not None:
+
+            focus_ratings.append(
+                session.focus_rating
+            )
+
+        if session.session_type == "pomodoro":
+
+            pomodoro_sessions += 1
+
+    current_streak, longest_streak = (
+        calculate_study_streaks(
+            completed,
+            today
+        )
+    )
+
+    average_session = (
+        round(total_minutes / len(completed))
+        if completed
+        else 0
+    )
+
+    average_focus = (
+        round(
+            sum(focus_ratings) / len(focus_ratings),
+            2
+        )
+        if focus_ratings
+        else None
+    )
+
+    return StudyStatistics(
+        total_sessions=len(sessions),
+        completed_sessions=len(completed),
+        total_study_minutes=total_minutes,
+        today_study_minutes=today_minutes,
+        weekly_study_minutes=weekly_minutes,
+        monthly_study_minutes=monthly_minutes,
+        average_session_minutes=average_session,
+        average_focus_rating=average_focus,
+        current_streak=current_streak,
+        longest_streak=longest_streak,
+        pomodoro_sessions=pomodoro_sessions
+    )
+
+
+# ==========================================
+# GOAL ANALYTICS
+# ==========================================
+
+def calculate_goal_statistics(goals, today):
+
+    active_goals = [
+        goal
+        for goal in goals
+        if goal.status != "cancelled"
+    ]
+
+    average_progress = (
+        round(
+            sum(
+                float(goal.progress_percentage)
+                for goal in active_goals
+            ) / len(active_goals),
+            2
+        )
+        if active_goals
+        else 0
+    )
+
+    return GoalStatistics(
+        total_goals=len(goals),
+
+        pending_goals=sum(
+            goal.status == "pending"
+            for goal in goals
+        ),
+
+        in_progress_goals=sum(
+            goal.status == "in_progress"
+            for goal in goals
+        ),
+
+        completed_goals=sum(
+            goal.status == "completed"
+            for goal in goals
+        ),
+
+        cancelled_goals=sum(
+            goal.status == "cancelled"
+            for goal in goals
+        ),
+
+        overdue_goals=sum(
+            goal.target_date is not None
+            and goal.target_date < today
+            and goal.status in {
+                "pending",
+                "in_progress"
+            }
+            for goal in goals
+        ),
+
+        average_progress=average_progress
+    )
+
+
+# ==========================================
+# REMINDER ANALYTICS
+# ==========================================
+
+def calculate_reminder_statistics(reminders, now):
+
+    return ReminderStatistics(
+        total_reminders=len(reminders),
+
+        pending_reminders=sum(
+            reminder.status == "pending"
+            for reminder in reminders
+        ),
+
+        sent_reminders=sum(
+            reminder.status == "sent"
+            for reminder in reminders
+        ),
+
+        cancelled_reminders=sum(
+            reminder.status == "cancelled"
+            for reminder in reminders
+        ),
+
+        due_reminders=sum(
+            reminder.status == "pending"
+            and reminder.reminder_time <= now
+            for reminder in reminders
+        )
+    )
+
+
+# ==========================================
+# STUDY PLAN ANALYTICS
+# ==========================================
+
+def calculate_study_plan_statistics(plans):
+
+    items = [
+        item
+        for plan in plans
+        for item in plan.items
+    ]
+
+    eligible_items = [
+        item
+        for plan in plans
+        if plan.status != "cancelled"
+        for item in plan.items
+        if item.status != "cancelled"
+    ]
+
+    completed_items = sum(
+        item.status == "completed"
+        for item in eligible_items
+    )
+
+    return StudyPlanStatistics(
+        total_plans=len(plans),
+
+        active_plans=sum(
+            plan.status == "active"
+            for plan in plans
+        ),
+
+        upcoming_plans=sum(
+            plan.status == "upcoming"
+            for plan in plans
+        ),
+
+        completed_plans=sum(
+            plan.status == "completed"
+            for plan in plans
+        ),
+
+        cancelled_plans=sum(
+            plan.status == "cancelled"
+            for plan in plans
+        ),
+
+        total_items=len(items),
+
+        completed_items=sum(
+            item.status == "completed"
+            for item in items
+        ),
+
+        completion_percentage=calculate_percentage(
+            completed_items,
+            len(eligible_items)
+        )
+    )
+
+
+# ==========================================
+# DAILY ACTIVITY ANALYTICS
+# ==========================================
+
+def calculate_daily_activity(
+    tasks,
+    sessions,
+    today,
+    days=7
+):
+
+    start_date = today - timedelta(
+        days=days - 1
+    )
+
+    activity = {}
+
+    for offset in range(days):
+
+        activity_date = start_date + timedelta(
+            days=offset
+        )
+
+        activity[activity_date] = {
+            "study_minutes": 0,
+            "completed_tasks": 0,
+            "completed_sessions": 0
+        }
+
+    for session in get_completed_sessions(sessions):
+
+        session_date = session.start_time.date()
+
+        if session_date in activity:
+
+            activity[session_date]["study_minutes"] += (
+                calculate_session_duration(session)
+            )
+
+            activity[session_date]["completed_sessions"] += 1
+
+    for task in tasks:
+
+        if (
+            task.status == "completed"
+            and task.completed_at is not None
+        ):
+
+            completed_date = task.completed_at.date()
+
+            if completed_date in activity:
+
+                activity[completed_date]["completed_tasks"] += 1
+
+    return [
+        DailyStudyActivity(
+            date=activity_date,
+            **values
+        )
+        for activity_date, values in activity.items()
+    ]
+
+
+# ==========================================
+# CATEGORY-WISE STUDY ANALYTICS
+# ==========================================
+
+def calculate_category_activity(sessions):
+
+    categories = defaultdict(
+        lambda: {
+            "study_minutes": 0,
+            "total_sessions": 0
+        }
+    )
+
+    for session in get_completed_sessions(sessions):
+
+        categories[session.category]["study_minutes"] += (
+            calculate_session_duration(session)
+        )
+
+        categories[session.category]["total_sessions"] += 1
+
+    return [
+        CategoryStudyActivity(
+            category=category,
+            **values
+        )
+        for category, values in sorted(
+            categories.items(),
+            key=lambda item: item[1]["study_minutes"],
+            reverse=True
+        )
+    ]
+
+
+# ==========================================
+# INTELLIGENT PRODUCTIVITY INSIGHTS
+# ==========================================
+
+def generate_productivity_insights(
+    task_stats,
+    study_stats,
+    goal_stats,
+    reminder_stats,
+    plan_stats
+):
+
+    insights = []
+
+    if task_stats.overdue_tasks > 0:
+
+        insights.append(
+            ProductivityInsight(
+                category="task",
+                priority="high",
+                title="Overdue tasks need attention",
+                message=(
+                    f"You have {task_stats.overdue_tasks} "
+                    "overdue tasks. Prioritize them today."
+                )
+            )
+        )
+
+    if task_stats.high_priority_tasks > 0:
+
+        insights.append(
+            ProductivityInsight(
+                category="task",
+                priority="medium",
+                title="Focus on important tasks",
+                message=(
+                    f"You have {task_stats.high_priority_tasks} "
+                    "high-priority unfinished tasks."
+                )
+            )
+        )
+
+    if study_stats.today_study_minutes == 0:
+
+        insights.append(
+            ProductivityInsight(
+                category="study",
+                priority="medium",
+                title="Start a study session",
+                message=(
+                    "No completed study sessions recorded "
+                    "today. Try a 25-minute focus session."
+                )
+            )
+        )
+
+    if study_stats.current_streak >= 3:
+
+        insights.append(
+            ProductivityInsight(
+                category="study",
+                priority="low",
+                title="Maintain your study streak",
+                message=(
+                    f"You have studied for "
+                    f"{study_stats.current_streak} "
+                    "consecutive days."
+                )
+            )
+        )
+
+    if (
+        study_stats.average_focus_rating is not None
+        and study_stats.average_focus_rating < 3
+    ):
+
+        insights.append(
+            ProductivityInsight(
+                category="study",
+                priority="medium",
+                title="Improve your focus",
+                message=(
+                    "Your average focus rating is low. "
+                    "Try shorter distraction-free sessions."
+                )
+            )
+        )
+
+    if goal_stats.overdue_goals > 0:
+
+        insights.append(
+            ProductivityInsight(
+                category="goal",
+                priority="high",
+                title="Review overdue goals",
+                message=(
+                    f"{goal_stats.overdue_goals} goals "
+                    "have passed their target date."
+                )
+            )
+        )
+
+    if reminder_stats.due_reminders > 0:
+
+        insights.append(
+            ProductivityInsight(
+                category="reminder",
+                priority="high",
+                title="Pending reminders",
+                message=(
+                    f"{reminder_stats.due_reminders} "
+                    "reminders require your attention."
+                )
+            )
+        )
+
+    if plan_stats.active_plans == 0:
+
+        insights.append(
+            ProductivityInsight(
+                category="planner",
+                priority="low",
+                title="Create a study plan",
+                message=(
+                    "Organize your upcoming study sessions "
+                    "using a structured study plan."
+                )
+            )
+        )
+
+    if not insights:
+
+        insights.append(
+            ProductivityInsight(
+                category="general",
+                priority="low",
+                title="Keep building consistency",
+                message=(
+                    "Continue tracking your tasks, "
+                    "study sessions and goals."
+                )
+            )
+        )
+
+    priority_order = {
+        "high": 0,
+        "medium": 1,
+        "low": 2
+    }
+
+    return sorted(
+        insights,
+        key=lambda insight: priority_order[
+            insight.priority
+        ]
+    )
+
+
+# ==========================================
+# LOAD PRODUCTIVITY DATA
+# ==========================================
+
+def load_productivity_data(
+    db: Session,
+    user_id: int
+):
+
+    return {
+        "tasks": repository.get_tasks(
+            db, user_id
+        ),
+
+        "study_sessions": repository.get_study_sessions(
+            db, user_id
+        ),
+
+        "goals": repository.get_goals(
+            db, user_id
+        ),
+
+        "reminders": repository.get_reminders(
+            db, user_id
+        ),
+
+        "study_plans": repository.get_study_plans(
+            db, user_id
+        )
+    }
+
+
+# ==========================================
+# BUILD PRODUCTIVITY ANALYTICS
+# ==========================================
+
+def build_productivity_analytics(data):
+
+    now = datetime.now()
+    today = now.date()
+
+    task_stats = calculate_task_statistics(
+        data["tasks"],
+        now
+    )
+
+    study_stats = calculate_study_statistics(
+        data["study_sessions"],
+        today
+    )
+
+    goal_stats = calculate_goal_statistics(
+        data["goals"],
+        today
+    )
+
+    reminder_stats = calculate_reminder_statistics(
+        data["reminders"],
+        now
+    )
+
+    plan_stats = calculate_study_plan_statistics(
+        data["study_plans"]
+    )
+
+    weekly_activity = calculate_daily_activity(
+        data["tasks"],
+        data["study_sessions"],
+        today,
+        days=7
+    )
+
+    monthly_activity = calculate_daily_activity(
+        data["tasks"],
+        data["study_sessions"],
+        today,
+        days=30
+    )
+
+    category_activity = calculate_category_activity(
+        data["study_sessions"]
+    )
+
+    insights = generate_productivity_insights(
+        task_stats,
+        study_stats,
+        goal_stats,
+        reminder_stats,
+        plan_stats
+    )
+
+    return ProductivityAnalyticsResponse(
+        tasks=task_stats,
+        study=study_stats,
+        goals=goal_stats,
+        reminders=reminder_stats,
+        study_plans=plan_stats,
+        weekly_activity=weekly_activity,
+        monthly_activity=monthly_activity,
+        category_activity=category_activity,
+        insights=insights
+    )
+
+
+# ==========================================
+# PUBLIC ANALYTICS SERVICE
+# ==========================================
+
+def get_productivity_analytics(
+    db: Session,
+    user_id: int
+):
+
+    data = load_productivity_data(
+        db,
+        user_id
+    )
+
+    return build_productivity_analytics(data)
+
+
+# ==========================================
+# UNIFIED PRODUCTIVITY OVERVIEW
+# ==========================================
+
+def get_productivity_overview(
+    db: Session,
+    user_id: int
+):
+
+    data = load_productivity_data(
+        db,
+        user_id
+    )
+
+    analytics = build_productivity_analytics(
+        data
+    )
+
+    return ProductivityOverviewResponse(
+
+        tasks=[
+            TaskResponse.model_validate(task)
+            for task in data["tasks"]
+        ],
+
+        study_sessions=[
+            study_session_response(session)
+            for session in data["study_sessions"]
+        ],
+
+        goals=[
+            GoalResponse.model_validate(goal)
+            for goal in data["goals"]
+        ],
+
+        reminders=[
+            ReminderResponse.model_validate(reminder)
+            for reminder in data["reminders"]
+        ],
+
+        study_plans=[
+            study_plan_response(plan)
+            for plan in data["study_plans"]
+        ],
+
+        analytics=analytics
+    )
+========== app/api/v1/router.py ==========
+from fastapi import (
+    APIRouter,
+    Depends,
+    HTTPException
+)
+from app.api.v1.endpoints import tasks
+from app.api.v1.endpoints import semesters, subjects
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+from sqlalchemy.exc import SQLAlchemyError
+from app.api.v1.endpoints import academics
+from app.database.session import get_db
+
+
+
+from app.api.v1.endpoints import productivity
+from app.api.v1.endpoints import attendance, timetable
+from app.api.v1.endpoints import (
+    auth,
+    profile
+)
+from app.api.v1.endpoints import goals
+from app.api.v1.endpoints import study_plans
+from app.api.v1.endpoints import reminders
+from app.api.v1.endpoints import study_sessions
+from app.api.v1.endpoints import exams, marks
+api_router = APIRouter()
+from app.api.v1.endpoints import assignments, materials
+api_router.include_router(semesters.router)
+api_router.include_router(subjects.router)
+api_router.include_router(tasks.router)
+api_router.include_router(auth.router)
+
+
+
+api_router.include_router(productivity.router)
+api_router.include_router(goals.router)
+api_router.include_router(study_plans.router)
+api_router.include_router(reminders.router)
+api_router.include_router(study_sessions.router)
+api_router.include_router(profile.router)
+api_router.include_router(assignments.router)
+api_router.include_router(materials.router)
+api_router.include_router(exams.router)
+api_router.include_router(marks.router)
+api_router.include_router(academics.router)
+
+
+
+api_router.include_router(attendance.router)
+api_router.include_router(timetable.router)
+@api_router.get(
+    "/health/database",
+    tags=["Health"]
+)
+def database_health(
+    db: Session = Depends(get_db)
+):
+
+    try:
+
+        db.execute(text("SELECT 1"))
+
+        return {
+            "database": "MySQL",
+            "status": "connected"
+        }
+
+    except SQLAlchemyError:
+
+        raise HTTPException(
+            status_code=503,
+            detail="Database connection failed"
+        )

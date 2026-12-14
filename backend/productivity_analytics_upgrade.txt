@@ -1,0 +1,2126 @@
+﻿========== app/services/productivity_analytics_service.py ==========
+from collections import defaultdict
+from datetime import date, datetime, timedelta
+
+from sqlalchemy.orm import Session
+
+from app.repositories import productivity_repository as repository
+
+from app.services.productivity_service import (
+    calculate_session_duration,
+    study_session_response,
+    study_plan_response
+)
+
+from app.schemas.task import TaskResponse
+from app.schemas.goal import GoalResponse
+from app.schemas.reminder import ReminderResponse
+
+from app.schemas.productivity import (
+    TaskStatistics,
+    StudyStatistics,
+    GoalStatistics,
+    ReminderStatistics,
+    StudyPlanStatistics,
+    DailyStudyActivity,
+    CategoryStudyActivity,
+    ProductivityInsight,
+    ProductivityAnalyticsResponse,
+    ProductivityOverviewResponse
+)
+
+
+# ==========================================
+# COMMON ANALYTICS UTILITIES
+# ==========================================
+
+def calculate_percentage(value, total):
+
+    if total <= 0:
+        return 0.0
+
+    return round((value / total) * 100, 2)
+
+
+def get_completed_sessions(sessions):
+
+    return [
+        session
+        for session in sessions
+        if session.status == "completed"
+        and session.end_time is not None
+    ]
+
+
+# ==========================================
+# TASK ANALYTICS
+# ==========================================
+
+def calculate_task_statistics(tasks, now):
+
+    total = len(tasks)
+
+    pending = sum(
+        task.status == "pending"
+        for task in tasks
+    )
+
+    in_progress = sum(
+        task.status == "in_progress"
+        for task in tasks
+    )
+
+    completed = sum(
+        task.status == "completed"
+        for task in tasks
+    )
+
+    cancelled = sum(
+        task.status == "cancelled"
+        for task in tasks
+    )
+
+    overdue = sum(
+        task.deadline is not None
+        and task.deadline < now
+        and task.status in {
+            "pending",
+            "in_progress"
+        }
+        for task in tasks
+    )
+
+    high_priority = sum(
+        task.priority in {"high", "urgent"}
+        and task.status in {
+            "pending",
+            "in_progress"
+        }
+        for task in tasks
+    )
+
+    return TaskStatistics(
+        total_tasks=total,
+        pending_tasks=pending,
+        in_progress_tasks=in_progress,
+        completed_tasks=completed,
+        cancelled_tasks=cancelled,
+        overdue_tasks=overdue,
+        high_priority_tasks=high_priority,
+        completion_percentage=calculate_percentage(
+            completed,
+            total - cancelled
+        )
+    )
+
+
+# ==========================================
+# STUDY STREAKS
+# ==========================================
+
+def calculate_study_streaks(sessions, today):
+
+    study_dates = {
+        session.start_time.date()
+        for session in get_completed_sessions(sessions)
+        if calculate_session_duration(session) > 0
+        and session.start_time.date() <= today
+    }
+
+    if not study_dates:
+        return 0, 0
+
+    current_streak = 0
+
+    current_date = today
+
+    # Today's session may not be completed yet.
+
+    if current_date not in study_dates:
+        current_date -= timedelta(days=1)
+
+    while current_date in study_dates:
+
+        current_streak += 1
+
+        current_date -= timedelta(days=1)
+
+    sorted_dates = sorted(study_dates)
+
+    longest_streak = 1
+    running_streak = 1
+
+    for index in range(1, len(sorted_dates)):
+
+        difference = (
+            sorted_dates[index]
+            - sorted_dates[index - 1]
+        ).days
+
+        if difference == 1:
+            running_streak += 1
+
+        else:
+            running_streak = 1
+
+        longest_streak = max(
+            longest_streak,
+            running_streak
+        )
+
+    return current_streak, longest_streak
+
+
+# ==========================================
+# STUDY SESSION ANALYTICS
+# ==========================================
+
+def calculate_study_statistics(sessions, today):
+
+    completed = get_completed_sessions(sessions)
+
+    week_start = today - timedelta(
+        days=today.weekday()
+    )
+
+    month_start = today.replace(day=1)
+
+    total_minutes = 0
+    today_minutes = 0
+    weekly_minutes = 0
+    monthly_minutes = 0
+
+    focus_ratings = []
+
+    pomodoro_sessions = 0
+
+    for session in completed:
+
+        duration = calculate_session_duration(
+            session
+        )
+
+        session_date = session.start_time.date()
+
+        total_minutes += duration
+
+        if session_date == today:
+            today_minutes += duration
+
+        if week_start <= session_date <= today:
+            weekly_minutes += duration
+
+        if month_start <= session_date <= today:
+            monthly_minutes += duration
+
+        if session.focus_rating is not None:
+
+            focus_ratings.append(
+                session.focus_rating
+            )
+
+        if session.session_type == "pomodoro":
+
+            pomodoro_sessions += 1
+
+    current_streak, longest_streak = (
+        calculate_study_streaks(
+            completed,
+            today
+        )
+    )
+
+    average_session = (
+        round(total_minutes / len(completed))
+        if completed
+        else 0
+    )
+
+    average_focus = (
+        round(
+            sum(focus_ratings) / len(focus_ratings),
+            2
+        )
+        if focus_ratings
+        else None
+    )
+
+    return StudyStatistics(
+        total_sessions=len(sessions),
+        completed_sessions=len(completed),
+        total_study_minutes=total_minutes,
+        today_study_minutes=today_minutes,
+        weekly_study_minutes=weekly_minutes,
+        monthly_study_minutes=monthly_minutes,
+        average_session_minutes=average_session,
+        average_focus_rating=average_focus,
+        current_streak=current_streak,
+        longest_streak=longest_streak,
+        pomodoro_sessions=pomodoro_sessions
+    )
+
+
+# ==========================================
+# GOAL ANALYTICS
+# ==========================================
+
+def calculate_goal_statistics(goals, today):
+
+    active_goals = [
+        goal
+        for goal in goals
+        if goal.status != "cancelled"
+    ]
+
+    average_progress = (
+        round(
+            sum(
+                float(goal.progress_percentage)
+                for goal in active_goals
+            ) / len(active_goals),
+            2
+        )
+        if active_goals
+        else 0
+    )
+
+    return GoalStatistics(
+        total_goals=len(goals),
+
+        pending_goals=sum(
+            goal.status == "pending"
+            for goal in goals
+        ),
+
+        in_progress_goals=sum(
+            goal.status == "in_progress"
+            for goal in goals
+        ),
+
+        completed_goals=sum(
+            goal.status == "completed"
+            for goal in goals
+        ),
+
+        cancelled_goals=sum(
+            goal.status == "cancelled"
+            for goal in goals
+        ),
+
+        overdue_goals=sum(
+            goal.target_date is not None
+            and goal.target_date < today
+            and goal.status in {
+                "pending",
+                "in_progress"
+            }
+            for goal in goals
+        ),
+
+        average_progress=average_progress
+    )
+
+
+# ==========================================
+# REMINDER ANALYTICS
+# ==========================================
+
+def calculate_reminder_statistics(reminders, now):
+
+    return ReminderStatistics(
+        total_reminders=len(reminders),
+
+        pending_reminders=sum(
+            reminder.status == "pending"
+            for reminder in reminders
+        ),
+
+        sent_reminders=sum(
+            reminder.status == "sent"
+            for reminder in reminders
+        ),
+
+        cancelled_reminders=sum(
+            reminder.status == "cancelled"
+            for reminder in reminders
+        ),
+
+        due_reminders=sum(
+            reminder.status == "pending"
+            and reminder.reminder_time <= now
+            for reminder in reminders
+        )
+    )
+
+
+# ==========================================
+# STUDY PLAN ANALYTICS
+# ==========================================
+
+def calculate_study_plan_statistics(plans):
+
+    items = [
+        item
+        for plan in plans
+        for item in plan.items
+    ]
+
+    eligible_items = [
+        item
+        for plan in plans
+        if plan.status != "cancelled"
+        for item in plan.items
+        if item.status != "cancelled"
+    ]
+
+    completed_items = sum(
+        item.status == "completed"
+        for item in eligible_items
+    )
+
+    return StudyPlanStatistics(
+        total_plans=len(plans),
+
+        active_plans=sum(
+            plan.status == "active"
+            for plan in plans
+        ),
+
+        upcoming_plans=sum(
+            plan.status == "upcoming"
+            for plan in plans
+        ),
+
+        completed_plans=sum(
+            plan.status == "completed"
+            for plan in plans
+        ),
+
+        cancelled_plans=sum(
+            plan.status == "cancelled"
+            for plan in plans
+        ),
+
+        total_items=len(items),
+
+        completed_items=sum(
+            item.status == "completed"
+            for item in items
+        ),
+
+        completion_percentage=calculate_percentage(
+            completed_items,
+            len(eligible_items)
+        )
+    )
+
+
+# ==========================================
+# DAILY ACTIVITY ANALYTICS
+# ==========================================
+
+def calculate_daily_activity(
+    tasks,
+    sessions,
+    today,
+    days=7
+):
+
+    start_date = today - timedelta(
+        days=days - 1
+    )
+
+    activity = {}
+
+    for offset in range(days):
+
+        activity_date = start_date + timedelta(
+            days=offset
+        )
+
+        activity[activity_date] = {
+            "study_minutes": 0,
+            "completed_tasks": 0,
+            "completed_sessions": 0
+        }
+
+    for session in get_completed_sessions(sessions):
+
+        session_date = session.start_time.date()
+
+        if session_date in activity:
+
+            activity[session_date]["study_minutes"] += (
+                calculate_session_duration(session)
+            )
+
+            activity[session_date]["completed_sessions"] += 1
+
+    for task in tasks:
+
+        if (
+            task.status == "completed"
+            and task.completed_at is not None
+        ):
+
+            completed_date = task.completed_at.date()
+
+            if completed_date in activity:
+
+                activity[completed_date]["completed_tasks"] += 1
+
+    return [
+        DailyStudyActivity(
+            date=activity_date,
+            **values
+        )
+        for activity_date, values in activity.items()
+    ]
+
+
+# ==========================================
+# CATEGORY-WISE STUDY ANALYTICS
+# ==========================================
+
+def calculate_category_activity(sessions):
+
+    categories = defaultdict(
+        lambda: {
+            "study_minutes": 0,
+            "total_sessions": 0
+        }
+    )
+
+    for session in get_completed_sessions(sessions):
+
+        categories[session.category]["study_minutes"] += (
+            calculate_session_duration(session)
+        )
+
+        categories[session.category]["total_sessions"] += 1
+
+    return [
+        CategoryStudyActivity(
+            category=category,
+            **values
+        )
+        for category, values in sorted(
+            categories.items(),
+            key=lambda item: item[1]["study_minutes"],
+            reverse=True
+        )
+    ]
+
+
+# ==========================================
+# INTELLIGENT PRODUCTIVITY INSIGHTS
+# ==========================================
+
+def generate_productivity_insights(
+    task_stats,
+    study_stats,
+    goal_stats,
+    reminder_stats,
+    plan_stats
+):
+
+    insights = []
+
+    if task_stats.overdue_tasks > 0:
+
+        insights.append(
+            ProductivityInsight(
+                category="task",
+                priority="high",
+                title="Overdue tasks need attention",
+                message=(
+                    f"You have {task_stats.overdue_tasks} "
+                    "overdue tasks. Prioritize them today."
+                )
+            )
+        )
+
+    if task_stats.high_priority_tasks > 0:
+
+        insights.append(
+            ProductivityInsight(
+                category="task",
+                priority="medium",
+                title="Focus on important tasks",
+                message=(
+                    f"You have {task_stats.high_priority_tasks} "
+                    "high-priority unfinished tasks."
+                )
+            )
+        )
+
+    if study_stats.today_study_minutes == 0:
+
+        insights.append(
+            ProductivityInsight(
+                category="study",
+                priority="medium",
+                title="Start a study session",
+                message=(
+                    "No completed study sessions recorded "
+                    "today. Try a 25-minute focus session."
+                )
+            )
+        )
+
+    if study_stats.current_streak >= 3:
+
+        insights.append(
+            ProductivityInsight(
+                category="study",
+                priority="low",
+                title="Maintain your study streak",
+                message=(
+                    f"You have studied for "
+                    f"{study_stats.current_streak} "
+                    "consecutive days."
+                )
+            )
+        )
+
+    if (
+        study_stats.average_focus_rating is not None
+        and study_stats.average_focus_rating < 3
+    ):
+
+        insights.append(
+            ProductivityInsight(
+                category="study",
+                priority="medium",
+                title="Improve your focus",
+                message=(
+                    "Your average focus rating is low. "
+                    "Try shorter distraction-free sessions."
+                )
+            )
+        )
+
+    if goal_stats.overdue_goals > 0:
+
+        insights.append(
+            ProductivityInsight(
+                category="goal",
+                priority="high",
+                title="Review overdue goals",
+                message=(
+                    f"{goal_stats.overdue_goals} goals "
+                    "have passed their target date."
+                )
+            )
+        )
+
+    if reminder_stats.due_reminders > 0:
+
+        insights.append(
+            ProductivityInsight(
+                category="reminder",
+                priority="high",
+                title="Pending reminders",
+                message=(
+                    f"{reminder_stats.due_reminders} "
+                    "reminders require your attention."
+                )
+            )
+        )
+
+    if plan_stats.active_plans == 0:
+
+        insights.append(
+            ProductivityInsight(
+                category="planner",
+                priority="low",
+                title="Create a study plan",
+                message=(
+                    "Organize your upcoming study sessions "
+                    "using a structured study plan."
+                )
+            )
+        )
+
+    if not insights:
+
+        insights.append(
+            ProductivityInsight(
+                category="general",
+                priority="low",
+                title="Keep building consistency",
+                message=(
+                    "Continue tracking your tasks, "
+                    "study sessions and goals."
+                )
+            )
+        )
+
+    priority_order = {
+        "high": 0,
+        "medium": 1,
+        "low": 2
+    }
+
+    return sorted(
+        insights,
+        key=lambda insight: priority_order[
+            insight.priority
+        ]
+    )
+
+
+# ==========================================
+# LOAD PRODUCTIVITY DATA
+# ==========================================
+
+def load_productivity_data(
+    db: Session,
+    user_id: int
+):
+
+    return {
+        "tasks": repository.get_tasks(
+            db, user_id
+        ),
+
+        "study_sessions": repository.get_study_sessions(
+            db, user_id
+        ),
+
+        "goals": repository.get_goals(
+            db, user_id
+        ),
+
+        "reminders": repository.get_reminders(
+            db, user_id
+        ),
+
+        "study_plans": repository.get_study_plans(
+            db, user_id
+        )
+    }
+
+
+# ==========================================
+# BUILD PRODUCTIVITY ANALYTICS
+# ==========================================
+
+def build_productivity_analytics(data):
+
+    now = datetime.now()
+    today = now.date()
+
+    task_stats = calculate_task_statistics(
+        data["tasks"],
+        now
+    )
+
+    study_stats = calculate_study_statistics(
+        data["study_sessions"],
+        today
+    )
+
+    goal_stats = calculate_goal_statistics(
+        data["goals"],
+        today
+    )
+
+    reminder_stats = calculate_reminder_statistics(
+        data["reminders"],
+        now
+    )
+
+    plan_stats = calculate_study_plan_statistics(
+        data["study_plans"]
+    )
+
+    weekly_activity = calculate_daily_activity(
+        data["tasks"],
+        data["study_sessions"],
+        today,
+        days=7
+    )
+
+    monthly_activity = calculate_daily_activity(
+        data["tasks"],
+        data["study_sessions"],
+        today,
+        days=30
+    )
+
+    category_activity = calculate_category_activity(
+        data["study_sessions"]
+    )
+
+    insights = generate_productivity_insights(
+        task_stats,
+        study_stats,
+        goal_stats,
+        reminder_stats,
+        plan_stats
+    )
+
+    return ProductivityAnalyticsResponse(
+        tasks=task_stats,
+        study=study_stats,
+        goals=goal_stats,
+        reminders=reminder_stats,
+        study_plans=plan_stats,
+        weekly_activity=weekly_activity,
+        monthly_activity=monthly_activity,
+        category_activity=category_activity,
+        insights=insights
+    )
+
+
+# ==========================================
+# PUBLIC ANALYTICS SERVICE
+# ==========================================
+
+def get_productivity_analytics(
+    db: Session,
+    user_id: int
+):
+
+    data = load_productivity_data(
+        db,
+        user_id
+    )
+
+    return build_productivity_analytics(data)
+
+
+# ==========================================
+# UNIFIED PRODUCTIVITY OVERVIEW
+# ==========================================
+
+def get_productivity_overview(
+    db: Session,
+    user_id: int
+):
+
+    data = load_productivity_data(
+        db,
+        user_id
+    )
+
+    analytics = build_productivity_analytics(
+        data
+    )
+
+    return ProductivityOverviewResponse(
+
+        tasks=[
+            TaskResponse.model_validate(task)
+            for task in data["tasks"]
+        ],
+
+        study_sessions=[
+            study_session_response(session)
+            for session in data["study_sessions"]
+        ],
+
+        goals=[
+            GoalResponse.model_validate(goal)
+            for goal in data["goals"]
+        ],
+
+        reminders=[
+            ReminderResponse.model_validate(reminder)
+            for reminder in data["reminders"]
+        ],
+
+        study_plans=[
+            study_plan_response(plan)
+            for plan in data["study_plans"]
+        ],
+
+        analytics=analytics
+    )
+
+========== app/services/productivity_settings_service.py ==========
+
+from fastapi import HTTPException
+from sqlalchemy.orm import Session
+
+from app.repositories import productivity_repository as repository
+
+from app.schemas.productivity_settings import (
+    ProductivitySettingsCreate,
+    ProductivitySettingsUpdate,
+    ProductivitySettingsResponse
+)
+
+from app.services.productivity_service import (
+    execute_transaction,
+    reject_null_fields
+)
+
+
+def get_or_create_settings(
+    db: Session,
+    user_id: int
+):
+
+    settings = repository.get_productivity_settings(
+        db,
+        user_id
+    )
+
+    if settings is None:
+
+        payload = ProductivitySettingsCreate().model_dump()
+
+        settings = repository.create_productivity_settings(
+            db,
+            user_id,
+            payload
+        )
+
+    return settings
+
+
+def get_productivity_settings(
+    db: Session,
+    user_id: int
+):
+
+    def operation():
+
+        settings = get_or_create_settings(
+            db,
+            user_id
+        )
+
+        return ProductivitySettingsResponse.model_validate(
+            settings
+        )
+
+    return execute_transaction(
+        db,
+        operation
+    )
+
+
+def update_productivity_settings(
+    db: Session,
+    user_id: int,
+    data: ProductivitySettingsUpdate
+):
+
+    def operation():
+
+        settings = get_or_create_settings(
+            db,
+            user_id
+        )
+
+        updates = data.model_dump(
+            exclude_unset=True
+        )
+
+        reject_null_fields(
+            updates,
+            {
+                "daily_study_goal",
+                "weekly_study_goal",
+                "focus_duration",
+                "short_break_duration",
+                "long_break_duration",
+                "sessions_before_long_break"
+            }
+        )
+
+        if updates:
+
+            settings = repository.update_record(
+                db,
+                settings,
+                updates
+            )
+
+            db.refresh(settings)
+
+        return ProductivitySettingsResponse.model_validate(
+            settings
+        )
+
+    return execute_transaction(
+        db,
+        operation
+    )
+
+
+def reset_productivity_settings(
+    db: Session,
+    user_id: int
+):
+
+    def operation():
+
+        settings = get_or_create_settings(
+            db,
+            user_id
+        )
+
+        defaults = ProductivitySettingsCreate().model_dump()
+
+        settings = repository.update_record(
+            db,
+            settings,
+            defaults
+        )
+
+        db.refresh(settings)
+
+        return ProductivitySettingsResponse.model_validate(
+            settings
+        )
+
+    return execute_transaction(
+        db,
+        operation
+    )
+
+========== app/schemas/productivity.py ==========
+from datetime import date, datetime, time
+from typing import Literal,Any
+from app.schemas.productivity_settings import (
+    ProductivitySettingsResponse
+)
+from pydantic import BaseModel, Field
+
+from app.schemas.task import TaskResponse
+from app.schemas.goal import GoalResponse
+from app.schemas.reminder import ReminderResponse
+
+from app.schemas.study_session import (
+    StudySessionResponse
+)
+
+from app.schemas.study_plan import (
+    StudyPlanResponse
+)
+
+
+# =====================================
+# TASK STATISTICS
+# =====================================
+
+class TaskStatistics(BaseModel):
+
+    total_tasks: int = 0
+
+    pending_tasks: int = 0
+
+    in_progress_tasks: int = 0
+
+    completed_tasks: int = 0
+
+    cancelled_tasks: int = 0
+
+    overdue_tasks: int = 0
+
+    high_priority_tasks: int = 0
+
+    completion_percentage: float = 0
+
+
+# =====================================
+# STUDY STATISTICS
+# =====================================
+
+class StudyStatistics(BaseModel):
+
+    total_sessions: int = 0
+
+    completed_sessions: int = 0
+
+    total_study_minutes: int = 0
+
+    today_study_minutes: int = 0
+
+    weekly_study_minutes: int = 0
+
+    monthly_study_minutes: int = 0
+
+    average_session_minutes: float = 0
+
+    average_focus_rating: float | None = None
+
+    current_streak: int = 0
+
+    longest_streak: int = 0
+
+    pomodoro_sessions: int = 0
+
+
+# =====================================
+# GOAL STATISTICS
+# =====================================
+
+class GoalStatistics(BaseModel):
+
+    total_goals: int = 0
+
+    pending_goals: int = 0
+
+    in_progress_goals: int = 0
+
+    completed_goals: int = 0
+
+    cancelled_goals: int = 0
+
+    overdue_goals: int = 0
+
+    average_progress: float = 0
+
+
+# =====================================
+# REMINDER STATISTICS
+# =====================================
+
+class ReminderStatistics(BaseModel):
+
+    total_reminders: int = 0
+
+    pending_reminders: int = 0
+
+    sent_reminders: int = 0
+
+    cancelled_reminders: int = 0
+
+    due_reminders: int = 0
+
+
+# =====================================
+# STUDY PLAN STATISTICS
+# =====================================
+
+class StudyPlanStatistics(BaseModel):
+
+    total_plans: int = 0
+
+    active_plans: int = 0
+
+    upcoming_plans: int = 0
+
+    completed_plans: int = 0
+
+    cancelled_plans: int = 0
+
+    total_items: int = 0
+
+    completed_items: int = 0
+
+    completion_percentage: float = 0
+
+
+# =====================================
+# DAILY ACTIVITY
+# =====================================
+
+class DailyStudyActivity(BaseModel):
+
+    date: date
+
+    study_minutes: int = 0
+
+    completed_tasks: int = 0
+
+    completed_sessions: int = 0
+
+
+class CategoryStudyActivity(BaseModel):
+
+    category: str
+
+    study_minutes: int = 0
+
+    total_sessions: int = 0
+
+
+# =====================================
+# PRODUCTIVITY INSIGHTS
+# =====================================
+
+class ProductivityInsight(BaseModel):
+
+    category: Literal[
+        "task",
+        "study",
+        "goal",
+        "reminder",
+        "planner",
+        "general"
+    ]
+
+    priority: Literal[
+        "low",
+        "medium",
+        "high"
+    ]
+
+    title: str
+
+    message: str
+
+
+# =====================================
+# PRODUCTIVITY ANALYTICS
+# =====================================
+
+class ProductivityAnalyticsResponse(BaseModel):
+
+    tasks: TaskStatistics
+
+    study: StudyStatistics
+
+    goals: GoalStatistics
+
+    reminders: ReminderStatistics
+
+    study_plans: StudyPlanStatistics
+
+    weekly_activity: list[DailyStudyActivity] = Field(
+        default_factory=list
+    )
+
+    monthly_activity: list[DailyStudyActivity] = Field(
+        default_factory=list
+    )
+
+    category_activity: list[CategoryStudyActivity] = Field(
+        default_factory=list
+    )
+
+    insights: list[ProductivityInsight] = Field(
+        default_factory=list
+    )
+
+
+# =====================================
+# PRODUCTIVITY OVERVIEW
+# =====================================
+
+class ProductivityOverviewResponse(BaseModel):
+    settings: ProductivitySettingsResponse | None = None
+    tasks: list[TaskResponse] = Field(
+        default_factory=list
+    )
+
+    study_sessions: list[StudySessionResponse] = Field(
+        default_factory=list
+    )
+
+    goals: list[GoalResponse] = Field(
+        default_factory=list
+    )
+
+    reminders: list[ReminderResponse] = Field(
+        default_factory=list
+    )
+
+    study_plans: list[StudyPlanResponse] = Field(
+        default_factory=list
+    )
+
+    analytics: ProductivityAnalyticsResponse
+
+========== app/schemas/productivity_settings.py ==========
+from datetime import datetime
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class ProductivitySettingsBase(BaseModel):
+
+    model_config = ConfigDict(extra="forbid")
+
+    daily_study_goal: int = Field(
+        default=360, ge=1, le=1440
+    )
+
+    weekly_study_goal: int = Field(
+        default=1800, ge=1, le=10080
+    )
+
+    focus_duration: int = Field(
+        default=25, ge=1, le=120
+    )
+
+    short_break_duration: int = Field(
+        default=5, ge=1, le=60
+    )
+
+    long_break_duration: int = Field(
+        default=15, ge=1, le=120
+    )
+
+    sessions_before_long_break: int = Field(
+        default=4, ge=1, le=10
+    )
+
+
+class ProductivitySettingsCreate(
+    ProductivitySettingsBase
+):
+    pass
+
+
+class ProductivitySettingsUpdate(BaseModel):
+
+    model_config = ConfigDict(extra="forbid")
+
+    daily_study_goal: int | None = Field(
+        default=None, ge=1, le=1440
+    )
+
+    weekly_study_goal: int | None = Field(
+        default=None, ge=1, le=10080
+    )
+
+    focus_duration: int | None = Field(
+        default=None, ge=1, le=120
+    )
+
+    short_break_duration: int | None = Field(
+        default=None, ge=1, le=60
+    )
+
+    long_break_duration: int | None = Field(
+        default=None, ge=1, le=120
+    )
+
+    sessions_before_long_break: int | None = Field(
+        default=None, ge=1, le=10
+    )
+
+
+class ProductivitySettingsResponse(
+    ProductivitySettingsBase
+):
+
+    model_config = ConfigDict(
+        from_attributes=True
+    )
+
+    settings_id: int
+    user_id: int
+    created_at: datetime
+    updated_at: datetime
+
+========== app/api/v1/endpoints/productivity.py ==========
+from fastapi import APIRouter, Depends
+
+from sqlalchemy.orm import Session
+
+from app.database.session import get_db
+from app.dependencies.auth import get_current_user
+from app.models.user import User
+
+from app.schemas.productivity import (
+    ProductivityAnalyticsResponse,
+    ProductivityOverviewResponse,
+    ProductivityInsight
+)
+
+from app.services import productivity_analytics_service as service
+
+
+router = APIRouter(
+    prefix="/productivity",
+    tags=["Productivity"]
+)
+
+
+# ==========================================
+# UNIFIED PRODUCTIVITY OVERVIEW
+# ==========================================
+
+@router.get(
+    "/overview",
+    response_model=ProductivityOverviewResponse
+)
+def get_productivity_overview(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+
+    return service.get_productivity_overview(
+        db,
+        current_user.user_id
+    )
+
+
+# ==========================================
+# PRODUCTIVITY ANALYTICS
+# ==========================================
+
+@router.get(
+    "/analytics",
+    response_model=ProductivityAnalyticsResponse
+)
+def get_productivity_analytics(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+
+    return service.get_productivity_analytics(
+        db,
+        current_user.user_id
+    )
+
+
+# ==========================================
+# PRODUCTIVITY INSIGHTS
+# ==========================================
+
+@router.get(
+    "/insights",
+    response_model=list[ProductivityInsight]
+)
+def get_productivity_insights(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+
+    analytics = service.get_productivity_analytics(
+        db,
+        current_user.user_id
+    )
+
+    return analytics.insights
+
+========== app/models/productivity.py ==========
+from datetime import date, datetime, time
+from decimal import Decimal
+
+from sqlalchemy import (
+    Integer,
+    String,
+    Text,
+    Date,
+    DateTime,
+    Time,
+    Numeric,
+    Enum,
+    ForeignKey,
+    CheckConstraint,
+    Index,
+    JSON,
+    text
+)
+
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.database.base import Base
+from app.models.mixins import TimestampMixin
+
+
+# ==========================================
+# 1. TASK MODEL
+# ==========================================
+
+class Task(TimestampMixin, Base):
+
+    __tablename__ = "tasks"
+
+    __table_args__ = (
+        CheckConstraint("estimated_minutes > 0"),
+        Index(
+            "idx_tasks_user_status_deadline",
+            "user_id",
+            "status",
+            "deadline"
+        ),
+    )
+
+    task_id: Mapped[int] = mapped_column(
+        Integer,
+        primary_key=True,
+        autoincrement=True
+    )
+
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.user_id", ondelete="CASCADE"),
+        nullable=False
+    )
+
+    title: Mapped[str] = mapped_column(
+        String(255),
+        nullable=False
+    )
+
+    description: Mapped[str | None] = mapped_column(Text)
+
+    category: Mapped[str] = mapped_column(
+        Enum(
+            "academic",
+            "career",
+            "personal",
+            "other",
+            "dsa",
+            "skills"
+        ),
+        nullable=False,
+        server_default="personal"
+    )
+
+    priority: Mapped[str] = mapped_column(
+        Enum("low", "medium", "high", "urgent"),
+        nullable=False,
+        server_default="medium"
+    )
+
+    status: Mapped[str] = mapped_column(
+        Enum("pending", "in_progress", "completed", "cancelled"),
+        nullable=False,
+        server_default="pending"
+    )
+
+    deadline: Mapped[datetime | None] = mapped_column(
+        DateTime
+    )
+
+    completed_at: Mapped[datetime | None] = mapped_column(
+        DateTime
+    )
+
+    estimated_minutes: Mapped[int | None] = mapped_column(
+        Integer
+    )
+
+    user: Mapped["User"] = relationship(
+        back_populates="tasks"
+    )
+    study_sessions: Mapped[list["StudySession"]] = relationship(
+        back_populates="task",
+        passive_deletes=True
+    )
+
+# ==========================================
+# 2. GOAL MODEL
+# ==========================================
+
+class Goal(TimestampMixin, Base):
+
+    __tablename__ = "goals"
+
+    __table_args__ = (
+    CheckConstraint(
+        "progress_percentage BETWEEN 0 AND 100"
+    ),
+    CheckConstraint("target_date >= start_date"),
+    CheckConstraint("target_value > 0"),
+    CheckConstraint("current_value >= 0"),
+    Index(
+        "idx_goals_user_status",
+        "user_id",
+        "status"
+    ),
+)
+
+    goal_id: Mapped[int] = mapped_column(
+        Integer,
+        primary_key=True,
+        autoincrement=True
+    )
+
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.user_id", ondelete="CASCADE"),
+        nullable=False
+    )
+
+    title: Mapped[str] = mapped_column(
+        String(255),
+        nullable=False
+    )
+
+    description: Mapped[str | None] = mapped_column(Text)
+
+    category: Mapped[str] = mapped_column(
+    Enum(
+        "academic",
+        "career",
+        "personal",
+        "other",
+        "dsa",
+        "skills"
+    ),
+    nullable=False,
+    server_default="personal"
+)
+
+    goal_type: Mapped[str] = mapped_column(
+        Enum("short_term", "long_term"),
+        nullable=False
+    )
+    period: Mapped[str] = mapped_column(
+    Enum(
+        "daily",
+        "weekly",
+        "monthly",
+        "long_term"
+    ),
+    nullable=False,
+    server_default="long_term"
+)
+
+    target_value: Mapped[Decimal] = mapped_column(
+        Numeric(12, 2),
+        nullable=False,
+        server_default=text("100.00")
+    )
+
+    current_value: Mapped[Decimal] = mapped_column(
+        Numeric(12, 2),
+        nullable=False,
+        server_default=text("0.00")
+    )
+
+    unit: Mapped[str] = mapped_column(
+        String(50),
+        nullable=False,
+        server_default="percent"
+    )
+
+    start_date: Mapped[date] = mapped_column(
+        Date,
+        nullable=False
+    )
+
+    target_date: Mapped[date | None] = mapped_column(
+        Date
+    )
+
+    progress_percentage: Mapped[Decimal] = mapped_column(
+        Numeric(5, 2),
+        nullable=False,
+        server_default=text("0.00")
+    )
+
+    priority: Mapped[str] = mapped_column(
+        Enum("low", "medium", "high"),
+        nullable=False,
+        server_default="medium"
+    )
+
+    status: Mapped[str] = mapped_column(
+        Enum("pending", "in_progress", "completed", "cancelled"),
+        nullable=False,
+        server_default="pending"
+    )
+
+    completed_at: Mapped[datetime | None] = mapped_column(
+        DateTime
+    )
+
+    user: Mapped["User"] = relationship(
+        back_populates="goals"
+    )
+
+
+# ==========================================
+# 3. REMINDER MODEL
+# ==========================================
+
+class Reminder(TimestampMixin, Base):
+
+    __tablename__ = "reminders"
+
+    __table_args__ = (
+    CheckConstraint("snooze_count >= 0"),
+    Index(
+        "idx_reminder_schedule",
+        "status",
+        "reminder_time"
+    ),
+    Index(
+        "idx_reminders_user_time",
+        "user_id",
+        "reminder_time"
+    ),
+)
+
+    reminder_id: Mapped[int] = mapped_column(
+        Integer,
+        primary_key=True,
+        autoincrement=True
+    )
+
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.user_id", ondelete="CASCADE"),
+        nullable=False
+    )
+
+    title: Mapped[str] = mapped_column(
+        String(255),
+        nullable=False
+    )
+
+    description: Mapped[str | None] = mapped_column(Text)
+
+    reminder_type: Mapped[str] = mapped_column(
+    Enum(
+        "academic",
+        "career",
+        "personal",
+        "task",
+        "other",
+        "dsa",
+        "skills"
+    ),
+    nullable=False,
+    server_default="personal"
+)
+    priority: Mapped[str] = mapped_column(
+    Enum("low", "medium", "high"),
+    nullable=False,
+    server_default="medium"
+)
+
+    reminder_time: Mapped[datetime] = mapped_column(
+        DateTime,
+        nullable=False
+    )
+
+    status: Mapped[str] = mapped_column(
+    Enum(
+        "pending",
+        "sent",
+        "cancelled",
+        "completed"
+    ),
+    nullable=False,
+    server_default="pending"
+)
+
+    notification_type: Mapped[str] = mapped_column(
+        Enum("in_app", "email", "both"),
+        nullable=False,
+        server_default="in_app"
+    )
+
+    sent_at: Mapped[datetime | None] = mapped_column(
+        DateTime
+    )
+    snooze_count: Mapped[int] = mapped_column(
+    Integer,
+    nullable=False,
+    server_default=text("0")
+)
+
+    completed_at: Mapped[datetime | None] = mapped_column(
+        DateTime,
+        nullable=True
+    )
+
+    user: Mapped["User"] = relationship(
+        back_populates="reminders"
+    )
+
+
+# ==========================================
+# 4. STUDY SESSION MODEL
+# ==========================================
+
+class StudySession(TimestampMixin, Base):
+
+    __tablename__ = "study_sessions"
+
+    __table_args__ = (
+        CheckConstraint("break_minutes >= 0"),
+        CheckConstraint("focus_rating BETWEEN 1 AND 5"),
+        CheckConstraint("end_time > start_time"),
+        Index(
+            "idx_study_sessions",
+            "user_id",
+            "start_time"
+        ),
+    )
+
+    session_id: Mapped[int] = mapped_column(
+        Integer,
+        primary_key=True,
+        autoincrement=True
+    )
+
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.user_id", ondelete="CASCADE"),
+        nullable=False
+    )
+    task_id: Mapped[int | None] = mapped_column(
+        ForeignKey(
+            "tasks.task_id",
+            ondelete="SET NULL"
+        ),
+        nullable=True
+    )
+
+    focus_session_id: Mapped[str | None] = mapped_column(
+        String(36),
+        unique=True,
+        nullable=True
+    )
+    title: Mapped[str] = mapped_column(
+        String(255),
+        nullable=False
+    )
+
+    category: Mapped[str] = mapped_column(
+        Enum(
+            "academic",
+            "career",
+            "personal",
+            "other",
+            "dsa",
+            "skills"
+        ),
+        nullable=False,
+        server_default="academic"
+    )
+
+    session_type: Mapped[str] = mapped_column(
+        Enum("normal", "pomodoro", "deep_work"),
+        nullable=False,
+        server_default="normal"
+    )
+
+    start_time: Mapped[datetime] = mapped_column(
+        DateTime,
+        nullable=False
+    )
+
+    end_time: Mapped[datetime | None] = mapped_column(
+        DateTime
+    )
+
+    break_minutes: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        server_default=text("0")
+    )
+
+    focus_rating: Mapped[int | None] = mapped_column(
+        Integer
+    )
+
+    status: Mapped[str] = mapped_column(
+        Enum("ongoing", "completed", "cancelled"),
+        nullable=False,
+        server_default="ongoing"
+    )
+
+    notes: Mapped[str | None] = mapped_column(Text)
+
+    user: Mapped["User"] = relationship(
+        back_populates="study_sessions"
+    )
+
+    task: Mapped["Task | None"] = relationship(
+        back_populates="study_sessions"
+    )
+
+
+# ==========================================
+# 5. STUDY PLAN MODEL
+# ==========================================
+
+class StudyPlan(TimestampMixin, Base):
+
+    __tablename__ = "study_plans"
+
+    __table_args__ = (
+    CheckConstraint("end_date >= start_date"),
+    CheckConstraint("target_study_minutes > 0"),
+    CheckConstraint("available_minutes > 0"),
+    Index(
+        "idx_study_plans_user_status",
+        "user_id",
+        "status"
+    ),
+)
+
+    plan_id: Mapped[int] = mapped_column(
+        Integer,
+        primary_key=True,
+        autoincrement=True
+    )
+
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.user_id", ondelete="CASCADE"),
+        nullable=False
+    )
+    
+    title: Mapped[str] = mapped_column(
+        String(255),
+        nullable=False
+    )
+
+    description: Mapped[str | None] = mapped_column(Text)
+
+    category: Mapped[str] = mapped_column(
+        Enum("academic", "career", "mixed"),
+        nullable=False,
+        server_default="academic"
+    )
+
+    plan_type: Mapped[str] = mapped_column(
+        Enum("daily", "weekly", "monthly", "custom"),
+        nullable=False,
+        server_default="daily"
+    )
+
+    start_date: Mapped[date] = mapped_column(
+        Date,
+        nullable=False
+    )
+
+    end_date: Mapped[date] = mapped_column(
+        Date,
+        nullable=False
+    )
+
+    target_study_minutes: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False
+    )
+    available_minutes: Mapped[int | None] = mapped_column(
+    Integer,
+    nullable=True
+)
+
+    planner_settings: Mapped[dict | None] = mapped_column(
+        JSON,
+        nullable=True
+    )
+
+    unscheduled_items: Mapped[list | None] = mapped_column(
+        JSON,
+        nullable=True
+    )
+
+    generated_at: Mapped[datetime | None] = mapped_column(
+        DateTime,
+        nullable=True
+    )
+    generated_by: Mapped[str] = mapped_column(
+        Enum("manual", "ai"),
+        nullable=False,
+        server_default="manual"
+    )
+
+    status: Mapped[str] = mapped_column(
+        Enum("upcoming", "active", "completed", "cancelled"),
+        nullable=False,
+        server_default="upcoming"
+    )
+
+    user: Mapped["User"] = relationship(
+        back_populates="study_plans"
+    )
+
+    items: Mapped[list["StudyPlanItem"]] = relationship(
+        back_populates="study_plan",
+        cascade="all, delete-orphan",
+        passive_deletes=True
+    )
+
+
+# ==========================================
+# 6. STUDY PLAN ITEM MODEL
+# ==========================================
+
+class StudyPlanItem(TimestampMixin, Base):
+
+    __tablename__ = "study_plan_items"
+
+    __table_args__ = (
+        CheckConstraint("end_time > start_time"),
+        Index(
+            "idx_plan_schedule",
+            "plan_id",
+            "scheduled_date",
+            "start_time"
+        ),
+    )
+
+    item_id: Mapped[int] = mapped_column(
+        Integer,
+        primary_key=True,
+        autoincrement=True
+    )
+
+    plan_id: Mapped[int] = mapped_column(
+        ForeignKey(
+            "study_plans.plan_id",
+            ondelete="CASCADE"
+        ),
+        nullable=False
+    )
+
+    title: Mapped[str] = mapped_column(
+        String(255),
+        nullable=False
+    )
+
+    description: Mapped[str | None] = mapped_column(Text)
+    block_type: Mapped[str] = mapped_column(
+    Enum("study", "break"),
+    nullable=False,
+    server_default="study"
+)
+    category: Mapped[str | None] = mapped_column(
+    Enum(
+        "academic",
+        "career",
+        "personal",
+        "other",
+        "dsa",
+        "skills"
+    ),
+    nullable=True
+)
+    source: Mapped[str | None] = mapped_column(
+    String(50),
+    nullable=True
+)
+
+    source_id: Mapped[int | None] = mapped_column(
+        Integer,
+        nullable=True
+    )
+    score: Mapped[Decimal | None] = mapped_column(
+    Numeric(10, 2),
+    nullable=True
+)
+    reason: Mapped[str | None] = mapped_column(
+    Text,
+    nullable=True
+)
+    scheduled_date: Mapped[date] = mapped_column(
+        Date,
+        nullable=False
+    )
+
+    start_time: Mapped[time] = mapped_column(
+        Time,
+        nullable=False
+    )
+
+    end_time: Mapped[time] = mapped_column(
+        Time,
+        nullable=False
+    )
+
+    priority: Mapped[str] = mapped_column(
+        Enum("low", "medium", "high"),
+        nullable=False,
+        server_default="medium"
+    )
+
+    status: Mapped[str] = mapped_column(
+        Enum(
+            "pending",
+            "in_progress",
+            "completed",
+            "skipped",
+            "cancelled"
+        ),
+        nullable=False,
+        server_default="pending"
+    )
+
+    completed_at: Mapped[datetime | None] = mapped_column(
+        DateTime
+    )
+
+    study_plan: Mapped["StudyPlan"] = relationship(
+        back_populates="items"
+    )
+    # ==========================================
+# 7. PRODUCTIVITY SETTINGS MODEL
+# ==========================================
+
+class ProductivitySettings(TimestampMixin, Base):
+
+    __tablename__ = "productivity_settings"
+
+    __table_args__ = (
+        CheckConstraint(
+            "daily_study_goal BETWEEN 1 AND 1440"
+        ),
+        CheckConstraint(
+            "weekly_study_goal BETWEEN 1 AND 10080"
+        ),
+        CheckConstraint(
+            "focus_duration BETWEEN 1 AND 120"
+        ),
+        CheckConstraint(
+            "short_break_duration BETWEEN 1 AND 60"
+        ),
+        CheckConstraint(
+            "long_break_duration BETWEEN 1 AND 120"
+        ),
+        CheckConstraint(
+            "sessions_before_long_break BETWEEN 1 AND 10"
+        ),
+    )
+
+    settings_id: Mapped[int] = mapped_column(
+        Integer,
+        primary_key=True,
+        autoincrement=True
+    )
+
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey(
+            "users.user_id",
+            ondelete="CASCADE"
+        ),
+        nullable=False,
+        unique=True
+    )
+
+    daily_study_goal: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        server_default=text("360")
+    )
+
+    weekly_study_goal: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        server_default=text("1800")
+    )
+
+    focus_duration: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        server_default=text("25")
+    )
+
+    short_break_duration: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        server_default=text("5")
+    )
+
+    long_break_duration: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        server_default=text("15")
+    )
+
+    sessions_before_long_break: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        server_default=text("4")
+    )
+
+    user: Mapped["User"] = relationship(
+        back_populates="productivity_settings"
+    )
+

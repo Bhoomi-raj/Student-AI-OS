@@ -1,0 +1,96 @@
+from fastapi import HTTPException
+from pydantic import ValidationError
+from sqlalchemy import select, func
+from sqlalchemy.orm import Session
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+
+from app.models.college import Attendance
+
+from app.repositories import academic_repository as repo
+
+from app.schemas.semester import (
+    SemesterCreate,
+    SemesterUpdate
+)
+
+from app.schemas.subject import (
+    SubjectCreate,
+    SubjectUpdate,
+    SubjectResponse
+)
+from app.schemas.attendance import (
+    AttendanceCreate,
+    AttendanceUpdate
+)
+
+
+# =====================================
+# ATTENDANCE MANAGEMENT
+# =====================================
+
+def require_attendance(
+    db: Session,
+    attendance_id: int,
+    user_id: int
+):
+
+    attendance = repo.get_attendance_by_id(
+        db,
+        attendance_id,
+        user_id
+    )
+
+    if attendance is None:
+
+        raise HTTPException(
+            status_code=404,
+            detail="Attendance record not found"
+        )
+
+    return attendance
+
+
+def validate_lecture_date(
+    semester,
+    lecture_date
+):
+
+    if not (
+        semester.start_date
+        <= lecture_date
+        <= semester.end_date
+    ):
+
+        raise HTTPException(
+            status_code=422,
+            detail="Lecture date is outside semester dates"
+        )
+
+
+def list_attendance(
+    db: Session,
+    user_id: int,
+    semester_id: int,
+    subject_id: int | None = None
+):
+
+    require_semester(
+        db,
+        semester_id,
+        user_id
+    )
+
+    if subject_id is not None:
+
+        subject = require_subject(
+            db,
+            subject_id,
+            user_id
+        )
+
+        if subject.semester_id != semester_id:
+
+            raise HTTPException(
+                status_code=422,
+                detail="Subject does not belong to semester"
+            )
