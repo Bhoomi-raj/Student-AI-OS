@@ -1,29 +1,24 @@
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
 from app.api.v1.router import api_router
 from app.core.config import settings
-from fastapi.middleware.cors import CORSMiddleware
-import app.models
 from app.core.logging import configure_logging
-from fastapi.middleware.cors import CORSMiddleware
+from app.core.exception_handlers import register_exception_handlers
 
-from app.core.config import settings
+from app.middleware.rate_limiter import RateLimitMiddleware
+from app.middleware.security_headers import SecurityHeadersMiddleware
+from app.middleware.request_logging import RequestLoggingMiddleware
 
-from app.middleware.rate_limiter import (
-    RateLimitMiddleware
-)
+import app.models
 
-from app.middleware.security_headers import (
-    SecurityHeadersMiddleware
-)
-from app.core.exception_handlers import (
-    register_exception_handlers
-)
 
-from app.middleware.request_logging import (
-    RequestLoggingMiddleware
-)
+# ==========================================
+# APPLICATION INITIALIZATION
+# ==========================================
 
 configure_logging()
+
 app = FastAPI(
     title=settings.APP_NAME,
     version=settings.APP_VERSION,
@@ -49,9 +44,7 @@ if settings.RATE_LIMIT_ENABLED:
 # ==========================================
 
 app.add_middleware(
-
     SecurityHeadersMiddleware,
-
     production=(
         settings.APP_ENV.lower() == "production"
     )
@@ -63,16 +56,12 @@ app.add_middleware(
 # ==========================================
 
 allowed_origins = [
-
-    origin.strip()
-
+    origin.strip().rstrip("/")
     for origin in settings.CORS_ORIGINS.split(",")
-
     if origin.strip()
 ]
 
 app.add_middleware(
-
     CORSMiddleware,
 
     allow_origins=allowed_origins,
@@ -113,29 +102,37 @@ app.add_middleware(
     RequestLoggingMiddleware
 )
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=[
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
-    ],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
-app.include_router(api_router, prefix="/api/v1")
 
+# ==========================================
+# API ROUTER
+# ==========================================
+
+app.include_router(
+    api_router,
+    prefix="/api/v1"
+)
+
+
+# ==========================================
+# ROOT ENDPOINT
+# ==========================================
 
 @app.get("/")
 def root():
+
     return {
         "message": "Welcome to Student AI OS",
         "version": settings.APP_VERSION
     }
 
 
+# ==========================================
+# HEALTH CHECK
+# ==========================================
+
 @app.get("/health")
 def health_check():
+
     return {
         "server": "Student AI OS",
         "status": "healthy"
