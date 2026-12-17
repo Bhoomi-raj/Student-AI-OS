@@ -1,6 +1,6 @@
 
 import { NavLink } from "react-router-dom";
-import { BookOpen } from "lucide-react";
+
 
 import {
   navigationItems,
@@ -72,30 +72,31 @@ function Sidebar({ mobile = false }) {
 
       {/* Logo */}
 
-      <div className="flex items-center gap-3 px-2 py-4 mb-6">
+      {/* Logo */}
 
-        <div className="w-9 h-9 rounded-lg bg-primary
-          flex items-center justify-center shrink-0">
+<div
+  className={`flex items-center py-4 mb-6
+    ${compact ? "justify-center" : "gap-3 px-2"}
+    ${mobile ? "" : "md:max-lg:justify-center"}`}
+>
+  <img
+    src="/studiq-logo.svg"
+    alt="STUDIQ logo"
+    className="h-11 w-11 rounded-lg object-contain shrink-0"
+  />
 
-          <BookOpen size={21} />
+  {!compact && (
+    <div className={mobile ? "" : "md:max-lg:hidden"}>
+      <h2 className="text-lg font-bold tracking-wider">
+        STUDIQ
+      </h2>
 
-        </div>
-
-        {!compact && (
-          <div className={mobile ? "" : "md:max-lg:hidden"}>
-
-            <h2 className="text-sm font-bold whitespace-nowrap">
-              Student AI OS
-            </h2>
-
-            <p className="text-[10px] text-slate-400">
-              Your intelligent workspace
-            </p>
-
-          </div>
-        )}
-
-      </div>
+      <p className="text-[10px] text-slate-400">
+        Your intelligent student companion
+      </p>
+    </div>
+  )}
+</div>
 
       {/* Navigation */}
 

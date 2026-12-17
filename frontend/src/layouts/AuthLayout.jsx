@@ -1,3 +1,4 @@
+
 import {
   Outlet,
   Navigate,
@@ -38,17 +39,17 @@ const features = [
 
 export default function AuthLayout() {
   const {
-  isAuthenticated,
-  initializing,
-} = useAuth();
+    isAuthenticated,
+    initializing,
+  } = useAuth();
 
-if (initializing) {
-  return (
-    <div className="flex min-h-screen items-center justify-center">
-      Loading...
-    </div>
-  );
-}
+  if (initializing) {
+    return (
+      <div className="flex min-h-screen items-center justify-center">
+        Loading...
+      </div>
+    );
+  }
 
   if (isAuthenticated) {
     return <Navigate to="/" replace />;
@@ -62,19 +63,23 @@ if (initializing) {
       <section className="relative hidden flex-col justify-between overflow-hidden bg-gradient-to-br from-slate-950 via-blue-950 to-blue-700 p-12 text-white lg:flex">
 
         <div className="flex items-center gap-3">
-          <div className="rounded-xl bg-white/15 p-3">
-            <GraduationCap size={30} />
-          </div>
+
+          <img
+  src="/studiq-logo.svg"
+  alt="STUDIQ logo"
+  className="h-16 w-16 object-contain shrink-0"
+/>
 
           <div>
-            <h1 className="text-2xl font-bold">
-              Student AI OS
+            <h1 className="text-3xl font-bold tracking-widest">
+              STUDIQ
             </h1>
 
-            <p className="text-sm text-blue-200">
-              Your intelligent student workspace
+            <p className="mt-1 text-sm text-blue-200">
+              Your intelligent student companion
             </p>
           </div>
+
         </div>
 
         <div className="relative space-y-8">
@@ -132,14 +137,26 @@ if (initializing) {
 
         <div className="w-full max-w-md">
 
+          {/* MOBILE BRANDING */}
+
           <div className="mb-8 flex items-center gap-3 lg:hidden">
-            <div className="rounded-xl bg-primary p-3 text-white">
-              <GraduationCap size={26} />
+
+            <img
+              src="/studiq-logo.svg"
+              alt="STUDIQ logo"
+              className="h-16 w-16 rounded-xl object-contain shrink-0"
+            />
+
+            <div>
+              <h1 className="text-2xl font-bold tracking-wider">
+                STUDIQ
+              </h1>
+
+              <p className="text-xs opacity-70">
+                Your intelligent student companion
+              </p>
             </div>
 
-            <h1 className="text-xl font-bold">
-              Student AI OS
-            </h1>
           </div>
 
           <Outlet />

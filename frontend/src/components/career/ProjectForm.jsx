@@ -61,7 +61,7 @@ function ProjectForm({
       <Input
         label="Project Title"
         value={form.title}
-        placeholder="e.g. Student AI OS"
+        placeholder="e.g. STUDIQ"
         required
         maxLength={150}
         disabled={saving}

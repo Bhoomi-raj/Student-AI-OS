@@ -102,7 +102,7 @@ export const careerData = {
   projects: [
     {
       id: 1,
-      title: "Student AI OS",
+      title: "STUDIQ",
       description:
         "Intelligent academic, productivity and career management platform.",
       technologies: [

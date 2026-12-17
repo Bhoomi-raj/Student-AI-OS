@@ -1,10 +1,10 @@
-# Student AI OS
+# STUDIQ
 
 An AI-powered student operating system that integrates academic management, productivity tracking, career preparation, conversational AI and machine learning into a unified platform.
 
 ## Overview
 
-Student AI OS is designed to help students manage their academic responsibilities, organize daily activities, prepare for career opportunities and receive personalized intelligent recommendations through a centralized dashboard.
+STUDIQ is designed to help students manage their academic responsibilities, organize daily activities, prepare for career opportunities and receive personalized intelligent recommendations through a centralized dashboard.
 
 ## Key Features
 
@@ -302,7 +302,7 @@ B.Tech Computer Science and Engineering
 
 ---
 
-Student AI OS — Learn smarter. Stay organized. Build your future.
+STUDIQ — Learn smarter. Stay organized. Build your future.
 
 
 

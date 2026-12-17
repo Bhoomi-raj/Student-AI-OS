@@ -51,7 +51,7 @@ function AIInsights({ insights = [] }) {
 
           <p className="text-xs text-text-secondary text-center">
             Personalized recommendations will appear here
-            as you use Student AI OS.
+            as you use STUDIQ.
           </p>
 
         </div>

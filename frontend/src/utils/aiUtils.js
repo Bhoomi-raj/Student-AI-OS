@@ -92,7 +92,7 @@ export function exportConversation(conversation) {
   if (!conversation) return;
 
   const content = [
-    `Student AI OS`,
+    `STUDIQ`,
     `Conversation: ${conversation.title}`,
     `Category: ${conversation.mode}`,
     `Created: ${conversation.createdAt}`,

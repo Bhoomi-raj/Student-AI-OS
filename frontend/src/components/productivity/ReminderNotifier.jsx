@@ -147,7 +147,7 @@ function ReminderNotifier() {
             <div className="flex-1 min-w-0">
 
               <p className="text-xs text-text-muted">
-                Student AI OS · Reminder
+                STUDIQ · Reminder
               </p>
 
               <h3 className="font-semibold mt-1 break-words">

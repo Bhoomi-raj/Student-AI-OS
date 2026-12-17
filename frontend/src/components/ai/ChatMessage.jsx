@@ -55,7 +55,7 @@ function ChatMessage({ message }) {
       } flex flex-col`}>
 
         <p className="text-xs font-medium text-text-secondary mb-2">
-          {isUser ? "You" : "Student AI"}
+          {isUser ? "You" : "STUDIQ AI"}
         </p>
 
         <div className={`rounded-2xl p-4 text-sm leading-relaxed whitespace-pre-wrap break-words ${
