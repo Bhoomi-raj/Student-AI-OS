@@ -1,3 +1,5 @@
+import logging
+
 from fastapi import (
     APIRouter,
     Depends,
@@ -68,7 +70,7 @@ api_router.include_router(academics.router)
 api_router.include_router(ai_conversations.router)
 
 api_router.include_router(ai_messages.router)
-
+logger = logging.getLogger("student_ai_os.database")
 api_router.include_router(ai_recommendations.router)
 
 api_router.include_router(ai_chat.router)
@@ -82,9 +84,7 @@ api_router.include_router(timetable.router)
 def database_health(
     db: Session = Depends(get_db)
 ):
-
     try:
-
         db.execute(text("SELECT 1"))
 
         return {
@@ -92,9 +92,24 @@ def database_health(
             "status": "connected"
         }
 
-    except SQLAlchemyError:
+    except SQLAlchemyError as exc:
+
+        original_error = getattr(exc, "orig", None)
+        error_args = getattr(original_error, "args", ())
+
+        error_code = (
+            error_args[0]
+            if error_args and isinstance(error_args[0], int)
+            else "unknown"
+        )
+
+        logger.error(
+            "Database health check failed: type=%s, mysql_code=%s",
+            type(exc).__name__,
+            error_code
+        )
 
         raise HTTPException(
             status_code=503,
             detail="Database connection failed"
-        )
+        ) from exc
