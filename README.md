@@ -1,230 +1,180 @@
-# STUDIQ
+# STUDIQ — Intelligent Student Operating System
 
-An AI-powered student operating system that integrates academic management, productivity tracking, career preparation, conversational AI and machine learning into a unified platform.
+An AI-powered student productivity and academic management platform that brings academics, productivity, career development and intelligent insights into a unified digital workspace.
+
+## Live Demo
+
+**Website:** https://studiq-os.vercel.app
 
 ## Overview
 
-STUDIQ is designed to help students manage their academic responsibilities, organize daily activities, prepare for career opportunities and receive personalized intelligent recommendations through a centralized dashboard.
+STUDIQ helps students organize their academic responsibilities, monitor performance, manage study schedules, track career goals and receive personalized recommendations through an integrated AI assistant.
+
+The platform combines full-stack web development, relational database management, generative AI integration and experimental machine learning predictions.
 
 ## Key Features
 
-### Academic OS
+### Academic Management
 - Semester and subject management
-- Attendance tracking and analytics
-- Examination scheduling
-- Marks and performance tracking
+- Attendance tracking and risk analysis
+- Timetable management
+- Examination and marks tracking
 - Assignment management
 - Study material organization
+- Academic performance analytics
 
-### Productivity OS
-- Task management
-- Goal tracking
-- Study planning
-- Focus timer
+### Productivity Management
+- Task management and prioritization
 - Study session tracking
-- Reminders and productivity analytics
+- Focus timer
+- Daily and weekly study targets
+- Goal tracking
+- Reminders
+- Personalized study plans
 
-### Career OS
-- Technical skill tracking
-- Project portfolio management
-- Career roadmap generation
+### Career Development
 - Career goal management
-- Skill gap analysis
-- Career readiness assessment
-- Prototype interfaces for DSA tracking, interview preparation and job applications
+- Technical skill tracking
+- Project management
+- Learning roadmaps
+- Career readiness analysis
 
 ### AI Assistant
-- LLM-powered conversational assistant
-- Groq API integration
-- Academic and career assistance
-- Personalized student context
-- Conversation history management
-- Markdown response rendering
-- Chat regeneration and export
-- User-controlled data-sharing permissions
+- Context-aware student assistance
+- Academic and productivity guidance
+- Conversation history
+- Personalized recommendations
+- External AI processing consent controls
 
-### Machine Learning and Intelligent Analytics
-- Academic performance trend prediction using Linear Regression
-- Attendance risk classification
-- Attendance recovery calculations
-- Personalized study recommendations
-- Weighted subject priority scoring
-- Walk-forward model evaluation using Mean Absolute Error
+### Intelligent Insights
+- Experimental academic performance predictions
+- Attendance risk assessment
+- Subject-wise study recommendations
+- Priority-based study duration suggestions
+- Insufficient-data handling
+
+### Unified Dashboard
+- Real-time account data retrieval
+- Academic and productivity statistics
+- Today's timetable
+- Upcoming examinations
+- Weekly study activity visualization
+- AI recommendations and intelligent insights
 
 ## Technology Stack
 
-| Layer | Technologies |
+| Layer | Technology |
 |---|---|
-| Frontend | React, JavaScript, TypeScript, Vite |
-| Styling | Tailwind CSS, Lucide React |
-| Data Visualization | Recharts |
+| Frontend | React, Vite, Tailwind CSS |
 | Backend | Python, FastAPI |
 | Database | MySQL |
 | ORM | SQLAlchemy |
 | Database Migrations | Alembic |
-| Authentication | JWT, Argon2 |
-| Machine Learning | Scikit-learn, NumPy, Pandas |
-| Artificial Intelligence | Groq API, GPT-OSS 20B |
+| Authentication | JWT |
 | API Communication | Axios, REST APIs |
-| Testing | Pytest |
+| Visualization | Recharts |
+| AI Integration | Groq, OpenAI-compatible API |
+| Machine Learning | Python-based performance prediction |
+| Frontend Deployment | Vercel |
+| Backend Deployment | Railway |
 | Version Control | Git, GitHub |
 
 ## System Architecture
 
-```mermaid
-flowchart TD
-    A[React Frontend] --> B[Axios API Client]
-    B --> C[FastAPI Backend]
-    C --> D[Authentication and Authorization]
-    C --> E[Academic Services]
-    C --> F[Productivity Services]
-    C --> G[Career Services]
-    C --> H[AI Assistant]
-    C --> I[ML Engine]
-    C --> J[Dashboard Service]
-    E --> K[SQLAlchemy]
-    F --> K
-    G --> K
-    H --> K
-    I --> K
-    J --> K
-    K --> L[(MySQL Database)]
-    H --> M[Groq LLM API]
+```text
+React Frontend
+      |
+      | REST APIs / JWT Authentication
+      |
+FastAPI Backend
+      |
+      |-- Academic Services
+      |-- Productivity Services
+      |-- Career Services
+      |-- AI Services ------ External LLM Provider
+      |-- ML Services
+      |
+SQLAlchemy ORM
+      |
+MySQL Database
 ```
 
 ## Project Structure
 
 ```text
 Student-AI-OS/
-├── backend/
-│   ├── app/
-│   │   ├── api/
-│   │   ├── ai/
-│   │   ├── core/
-│   │   ├── database/
-│   │   ├── models/
-│   │   ├── schemas/
-│   │   ├── repositories/
-│   │   ├── services/
-│   │   ├── ml/
-│   │   └── main.py
-│   ├── alembic/
-│   ├── tests/
-│   ├── requirements.txt
-│   └── .env.example
 ├── frontend/
+│   ├── public/
 │   ├── src/
 │   │   ├── components/
 │   │   ├── context/
 │   │   ├── hooks/
+│   │   ├── layouts/
 │   │   ├── pages/
+│   │   ├── routes/
 │   │   ├── services/
 │   │   └── utils/
-│   ├── package.json
-│   └── .env.example
-├── .gitignore
+│   └── package.json
+│
+├── backend/
+│   ├── app/
+│   │   ├── api/
+│   │   ├── core/
+│   │   ├── database/
+│   │   ├── models/
+│   │   ├── schemas/
+│   │   ├── services/
+│   │   └── ml/
+│   ├── migrations/
+│   ├── scripts/
+│   └── requirements.txt
+│
 └── README.md
 ```
 
-## Machine Learning Methodology
+## Local Development
 
-### Academic Performance Prediction
+Clone the repository:
 
-A Linear Regression model estimates future academic performance using chronologically ordered historical examination percentages.
-
-- Minimum requirement: five valid examination records per subject
-- Input: historical examination percentages
-- Output: estimated next examination percentage
-- Evaluation: walk-forward validation
-- Metric: Mean Absolute Error (MAE)
-- Trend classification: improving, stable or declining
-
-Predictions are experimental estimates and should not be interpreted as guaranteed academic outcomes.
-
-### Attendance Risk Analysis
-
-A deterministic statistical engine calculates:
-
-- Current attendance percentage
-- Attendance risk level
-- Consecutive classes required to reach the attendance target
-- Maximum safe future absences
-
-### Personalized Study Recommendations
-
-A weighted scoring algorithm prioritizes subjects using:
-
-| Factor | Weight |
-|---|---:|
-| Academic performance weakness | 40% |
-| Attendance weakness | 20% |
-| Examination urgency | 30% |
-| Pending assignments | 10% |
-
-Weights are normalized when input data is unavailable.
-
-## Installation and Setup
-
-### Prerequisites
-
-- Python 3.12
-- Node.js compatible with the project's Vite version
-- npm
-- MySQL 8
-- Git
-- Groq API key for external AI functionality
+```bash
+git clone https://github.com/Bhoomi-raj/Student-AI-OS.git
+cd Student-AI-OS
+```
 
 ### Backend Setup
 
-```bash
-cd backend
-
-python -m venv .venv
-```
-
-Activate the virtual environment on Windows PowerShell:
-
 ```powershell
+cd backend
+python -m venv .venv
 .\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
 ```
 
-Install dependencies:
+Create a local `.env` file using `.env.example` as a reference.
+
+Configure a local MySQL database, database credentials, JWT secret and optional LLM provider credentials. Initialize the database schema using the project's database setup and migration procedures before starting the server.
 
 ```bash
-python -m pip install -r requirements.txt
+python -m uvicorn app.main:app --reload --port 8001
 ```
 
-Create a local environment configuration from `.env.example`.
+API documentation:
 
-Configure the MySQL database credentials, JWT secret and optional LLM settings.
-
-Create the configured MySQL database and application user with appropriate permissions before applying migrations.
-
-```bash
-python -m alembic upgrade head
-```
-
-Start the backend:
-
-```bash
-python -m uvicorn app.main:app --reload --reload-dir app --port 8001
-```
+http://127.0.0.1:8001/docs
 
 ### Frontend Setup
 
-Open a separate terminal:
+Open another terminal from the project root:
 
 ```bash
 cd frontend
-
 npm install
 ```
 
-Create a local `.env` file using `.env.example`.
+Create a `.env` file containing:
 
 ```env
 VITE_API_BASE_URL=http://127.0.0.1:8001
-VITE_API_TIMEOUT=15000
 ```
 
 Start the frontend:
@@ -233,95 +183,40 @@ Start the frontend:
 npm run dev
 ```
 
-## API Documentation
-
-FastAPI provides interactive API documentation:
-
-- Swagger UI: http://127.0.0.1:8001/docs
-- ReDoc: http://127.0.0.1:8001/redoc
-
-## Security and Privacy
+## Security Features
 
 - JWT-based authentication
 - Password hashing
-- User-scoped database operations
+- User-specific data access
 - Environment-based secret management
-- Request validation
+- Configurable CORS policies
 - API rate limiting
-- CORS configuration
-- User consent before external AI processing
-- Optional student context and conversation history sharing
-
-Never commit API keys, database passwords or JWT secrets to version control.
-
-## Testing
-
-Backend:
-
-```bash
-python -m pytest -q
-```
-
-Use a separate test database before running automated tests.
-
-Frontend production build:
-
-```bash
-npm run build
-```
+- Restricted database application credentials
+- Consent controls for external AI processing
 
 ## Current Limitations
 
-- Academic predictions require sufficient historical examination records.
-- Prediction accuracy requires further validation.
-- Attendance analysis and study recommendations use deterministic algorithms.
-- External AI functionality depends on provider availability and API limits.
-- Some career preparation interfaces currently use prototype or mock data.
-- Production deployment and comprehensive end-to-end validation are pending.
+- Academic predictions are experimental and depend on sufficient historical records.
+- AI availability depends on external provider configuration and service limits.
+- Some supplementary career tools may use demonstration data.
+- Further performance optimization and automated testing are planned.
 
-## Future Enhancements
+## Future Improvements
 
-- Advanced academic performance prediction
-- Adaptive AI-generated study schedules
-- Resume analysis and optimization
-- Persistent DSA and interview tracking
-- Internship recommendation engine
-- Mobile application
-- Cloud deployment
-- Automated notifications
+- Improved predictive model evaluation
+- Advanced personalized learning recommendations
+- Expanded automated test coverage
+- Frontend performance optimization
+- Calendar integrations
 
 ## Author
 
-Bhoomi Raj
+**Bhoomi Raj**
 
-B.Tech Computer Science and Engineering
-
+- GitHub: https://github.com/Bhoomi-raj
 - LinkedIn: https://www.linkedin.com/in/bhoomi-raj-aa4912383/
 - LeetCode: https://leetcode.com/u/bhoomiraj_2008/
-- GeeksforGeeks: https://www.geeksforgeeks.org/profile/bhoomiraj2008
 
 ---
 
-STUDIQ — Learn smarter. Stay organized. Build your future.
-
-
-
-## Application Screenshots
-
-### Student Dashboard
-![Dashboard](docs/screenshots/dashboard.png)
-
-### Academic OS
-![Academic](docs/screenshots/academic.png)
-
-### Productivity OS
-![Productivity](docs/screenshots/productivity.png)
-
-### Career OS
-![Career](docs/screenshots/career.png)
-
-### AI Assistant
-![AI Assistant](docs/screenshots/ai-assistant.png)
-
-### Machine Learning Insights
-![ML Insights](docs/screenshots/ml-insights.png)
+STUDIQ — Your intelligent student companion.
