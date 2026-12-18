@@ -7,9 +7,7 @@ import {
 
 import { Plus } from "lucide-react";
 
-import {
-  AcademicProvider,
-} from "../context/AcademicContext";
+
 
 import AcademicHeader from "../components/academic/AcademicHeader";
 import AcademicTabs from "../components/academic/AcademicTabs";
@@ -134,11 +132,7 @@ function AcademicContent() {
 }
 
 function AcademicLayout() {
-  return (
-    <AcademicProvider>
-      <AcademicContent />
-    </AcademicProvider>
-  );
+  return <AcademicContent />;
 }
 
 export default AcademicLayout;

@@ -1,5 +1,6 @@
 
 import {
+  useCallback,
   useEffect,
   useRef,
   useState,
@@ -16,7 +17,13 @@ function useDashboard() {
   const [error, setError] = useState(null);
   const [taskError, setTaskError] = useState(null);
 
+  const [reloadKey, setReloadKey] = useState(0);
+
   const updatingTasks = useRef(new Set());
+
+  const retry = useCallback(() => {
+    setReloadKey((previous) => previous + 1);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -50,10 +57,13 @@ function useDashboard() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [reloadKey]);
 
   async function toggleTask(taskId) {
-    if (!data || updatingTasks.current.has(taskId)) {
+    if (
+      !data ||
+      updatingTasks.current.has(taskId)
+    ) {
       return;
     }
 
@@ -61,7 +71,7 @@ function useDashboard() {
       (item) => item.id === taskId
     );
 
-    if (!task) {
+    if (!task || task.status === "cancelled") {
       return;
     }
 
@@ -70,44 +80,17 @@ function useDashboard() {
     try {
       setTaskError(null);
 
-      const updatedTask = await updateTaskStatus(
+      await updateTaskStatus(
         taskId,
         !task.completed
       );
 
-      setData((previousData) => {
-        const updatedTasks = previousData.tasks.map(
-          (item) =>
-            item.id === taskId
-              ? updatedTask
-              : item
-        );
+      retry();
 
-        const pendingTasks = updatedTasks.filter(
-          (item) => !item.completed
-        );
-
-        return {
-          ...previousData,
-
-          tasks: updatedTasks,
-
-          statistics: {
-            ...previousData.statistics,
-
-            pendingTasks: {
-              count: pendingTasks.length,
-
-              highPriority: pendingTasks.filter(
-                (item) => item.priority === "high"
-              ).length,
-            },
-          },
-        };
-      });
     } catch (err) {
       setTaskError(
-        err.message || "Failed to update task"
+        err.message ||
+        "Failed to update task"
       );
     } finally {
       updatingTasks.current.delete(taskId);
@@ -120,6 +103,7 @@ function useDashboard() {
     error,
     taskError,
     toggleTask,
+    retry,
   };
 }
 

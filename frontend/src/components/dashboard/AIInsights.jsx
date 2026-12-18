@@ -6,16 +6,17 @@ import SectionHeader from "../ui/SectionHeader";
 import InsightCard from "./InsightCard";
 
 const priorityOrder = {
-  high: 0,
-  medium: 1,
-  low: 2,
+  critical: 0,
+  high: 1,
+  medium: 2,
+  low: 3,
 };
 
 function AIInsights({ insights = [] }) {
   const sortedInsights = [...insights].sort(
     (a, b) =>
-      (priorityOrder[a.priority] ?? 3) -
-      (priorityOrder[b.priority] ?? 3)
+      (priorityOrder[a.priority] ?? 4) -
+      (priorityOrder[b.priority] ?? 4)
   );
 
   return (
@@ -46,12 +47,12 @@ function AIInsights({ insights = [] }) {
           </div>
 
           <h3 className="text-sm font-semibold">
-            No insights available yet
+            No active recommendations
           </h3>
 
           <p className="text-xs text-text-secondary text-center">
-            Personalized recommendations will appear here
-            as you use STUDIQ.
+            Explore the AI Assistant to discover
+            personalized recommendations.
           </p>
 
         </div>
@@ -71,15 +72,17 @@ function AIInsights({ insights = [] }) {
 
       )}
 
-      <div className="flex items-center gap-2 mt-5 pt-4 border-t border-border">
+      <div className="flex items-center gap-2
+        mt-5 pt-4 border-t border-border">
 
         <Sparkles
           size={14}
-          className="text-primary"
+          className="text-primary shrink-0"
         />
 
         <p className="text-xs text-text-muted">
-          Preview recommendations based on sample student data.
+          Recommendations are retrieved from your
+          STUDIQ account.
         </p>
 
       </div>

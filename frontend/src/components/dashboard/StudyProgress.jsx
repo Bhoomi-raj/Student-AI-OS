@@ -39,7 +39,9 @@ function StudyProgress({ studyProgress }) {
       ? totalHours / weeklyData.length
       : 0;
 
-  const bestDay = weeklyData.reduce(
+ const bestDay = weeklyData
+  .filter((item) => item.hours > 0)
+  .reduce(
     (best, current) =>
       !best || current.hours > best.hours
         ? current
@@ -64,7 +66,7 @@ function StudyProgress({ studyProgress }) {
 
         <div>
           <h3 className="text-3xl font-bold text-text-primary">
-            {totalHours}h
+            {Number(totalHours.toFixed(2))}h
           </h3>
 
           <p className="text-xs text-text-secondary mt-1">
@@ -84,16 +86,22 @@ function StudyProgress({ studyProgress }) {
 
       </div>
 
-      <ProgressBar
-        value={totalHours}
-        max={weeklyTarget}
-        variant={
-          totalHours >= weeklyTarget
-            ? "success"
-            : "primary"
-        }
-        className="mt-4"
-      />
+      {weeklyTarget > 0 ? (
+  <ProgressBar
+    value={Math.min(totalHours, weeklyTarget)}
+    max={weeklyTarget}
+    variant={
+      totalHours >= weeklyTarget
+        ? "success"
+        : "primary"
+    }
+    className="mt-4"
+  />
+) : (
+  <p className="mt-4 text-xs text-text-secondary">
+    No weekly study target configured.
+  </p>
+)}
 
       {/* Weekly Study Chart */}
 
@@ -145,7 +153,7 @@ function StudyProgress({ studyProgress }) {
             <Tooltip
               cursor={{ fill: "#EFF6FF" }}
               formatter={(value) => [
-                `${value} hours`,
+                `${Number(value).toFixed(2)} hours`,
                 "Study time",
               ]}
               contentStyle={{

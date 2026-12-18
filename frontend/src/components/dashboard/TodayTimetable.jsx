@@ -51,7 +51,7 @@ function TodayTimetable({ timetable = [] }) {
 
           {sortedTimetable.map((item) => {
             const isCompleted =
-              item.status === "completed";
+  item.status === "ended";
 
             const isNext =
               item.id === nextClassId;
@@ -107,10 +107,14 @@ function TodayTimetable({ timetable = [] }) {
                     </h3>
 
                     {isCompleted ? (
-                      <Badge variant="success">
-                        Completed
-                      </Badge>
-                    ) : isNext ? (
+                      <Badge variant="neutral">
+  Ended
+</Badge>
+                   ) : item.status === "ongoing" ? (
+  <Badge variant="primary">
+    In progress
+  </Badge>
+) : isNext ? (
                       <Badge variant="primary">
                         Next class
                       </Badge>

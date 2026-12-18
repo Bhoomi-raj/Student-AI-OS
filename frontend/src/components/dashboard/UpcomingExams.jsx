@@ -110,9 +110,11 @@ function UpcomingExams({ exams = [] }) {
                   </p>
 
                   <p className="text-[10px] font-medium">
-                    {exam.daysRemaining === 1
-                      ? "day left"
-                      : "days left"}
+                    {exam.daysRemaining === 0
+  ? "Today"
+  : exam.daysRemaining === 1
+    ? "day left"
+    : "days left"}
                   </p>
 
                 </div>
@@ -121,29 +123,39 @@ function UpcomingExams({ exams = [] }) {
 
               {/* Preparation Progress */}
 
-              <div className="mt-4">
+              
+{/* Exam Preparation */}
 
-                <div className="flex items-center
-                  justify-between mb-2">
+{exam.preparation != null ? (
+  <div className="mt-4">
 
-                  <span className="text-xs text-text-secondary">
-                    Preparation
-                  </span>
+    <div className="flex items-center
+      justify-between mb-2">
 
-                  <span className="text-xs font-semibold text-text-primary">
-                    {exam.preparation}%
-                  </span>
+      <span className="text-xs text-text-secondary">
+        Preparation
+      </span>
 
-                </div>
+      <span className="text-xs font-semibold text-text-primary">
+        {exam.preparation}%
+      </span>
 
-                <ProgressBar
-                  value={exam.preparation}
-                  variant={getPreparationVariant(
-                    exam.preparation
-                  )}
-                />
+    </div>
 
-              </div>
+    <ProgressBar
+      value={exam.preparation}
+      variant={getPreparationVariant(
+        exam.preparation
+      )}
+    />
+
+  </div>
+) : (
+  <p className="mt-4 text-xs text-text-secondary">
+    Preparation progress not tracked yet.
+  </p>
+)}
+
 
             </div>
           ))}

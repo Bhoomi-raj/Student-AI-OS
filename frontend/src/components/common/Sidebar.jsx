@@ -1,14 +1,13 @@
 
-import { NavLink } from "react-router-dom";
-
+import { NavLink, Link } from "react-router-dom";
 
 import {
   navigationItems,
   settingsItem,
 } from "../../constants/navigation";
 
-import { student } from "../../data/mock/student";
 import useLayout from "../../hooks/useLayout";
+import useSemesterProgress from "../../hooks/useSemesterProgress";
 
 function Sidebar({ mobile = false }) {
   const {
@@ -16,10 +15,18 @@ function Sidebar({ mobile = false }) {
     closeMobileSidebar,
   } = useLayout();
 
-  const compact = !mobile && collapsed;
+  const {
+    activeSemester,
+    semesterNumber,
+    currentWeek,
+    totalWeeks,
+    progress,
+    validDates,
+    loading,
+    error,
+  } = useSemesterProgress();
 
-  const semesterProgress =
-    (student.currentWeek / student.totalWeeks) * 100;
+  const compact = !mobile && collapsed;
 
   function renderNavItem(item) {
     const Icon = item.icon;
@@ -72,31 +79,29 @@ function Sidebar({ mobile = false }) {
 
       {/* Logo */}
 
-      {/* Logo */}
+      <div
+        className={`flex items-center py-4 mb-6
+          ${compact ? "justify-center" : "gap-3 px-2"}
+          ${mobile ? "" : "md:max-lg:justify-center"}`}
+      >
+        <img
+          src="/studiq-logo.svg"
+          alt="STUDIQ logo"
+          className="h-11 w-11 rounded-lg object-contain shrink-0"
+        />
 
-<div
-  className={`flex items-center py-4 mb-6
-    ${compact ? "justify-center" : "gap-3 px-2"}
-    ${mobile ? "" : "md:max-lg:justify-center"}`}
->
-  <img
-    src="/studiq-logo.svg"
-    alt="STUDIQ logo"
-    className="h-11 w-11 rounded-lg object-contain shrink-0"
-  />
+        {!compact && (
+          <div className={mobile ? "" : "md:max-lg:hidden"}>
+            <h2 className="text-lg font-bold tracking-wider">
+              STUDIQ
+            </h2>
 
-  {!compact && (
-    <div className={mobile ? "" : "md:max-lg:hidden"}>
-      <h2 className="text-lg font-bold tracking-wider">
-        STUDIQ
-      </h2>
-
-      <p className="text-[10px] text-slate-400">
-        Your intelligent student companion
-      </p>
-    </div>
-  )}
-</div>
+            <p className="text-[10px] text-slate-400">
+              Your intelligent student companion
+            </p>
+          </div>
+        )}
+      </div>
 
       {/* Navigation */}
 
@@ -127,24 +132,84 @@ function Sidebar({ mobile = false }) {
               ${mobile ? "" : "md:max-lg:hidden"}`}
           >
 
-            <p className="text-xs font-semibold text-blue-300">
-              SEMESTER {student.semester}
-            </p>
+            {loading ? (
 
-            <p className="text-xs text-slate-300 mt-2">
-              Week {student.currentWeek} of {student.totalWeeks}
-            </p>
+              <p className="text-xs text-slate-300">
+                Loading semester...
+              </p>
 
-            <div className="h-1.5 bg-slate-700 rounded-full mt-3 overflow-hidden">
+            ) : activeSemester ? (
 
-              <div
-                className="h-full bg-accent rounded-full"
-                style={{
-                  width: `${Math.min(100, semesterProgress)}%`,
-                }}
-              />
+              <>
+                <p className="text-xs font-semibold text-blue-300">
+                  SEMESTER {semesterNumber}
+                </p>
 
-            </div>
+                {validDates ? (
+                  <>
+                    <p className="text-xs text-slate-300 mt-2">
+                      {currentWeek === 0
+                        ? "Semester has not started"
+                        : `Week ${currentWeek} of ${totalWeeks}`}
+                    </p>
+
+                    <div
+                      role="progressbar"
+                      aria-label="Semester progress"
+                      aria-valuenow={progress}
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      className="h-1.5 bg-slate-700
+                        rounded-full mt-3 overflow-hidden"
+                    >
+                      <div
+                        className="h-full bg-accent rounded-full
+                          transition-all duration-500"
+                        style={{
+                          width: `${progress}%`,
+                        }}
+                      />
+                    </div>
+
+                    <p className="text-[10px] text-slate-400 mt-2">
+                      {progress}% completed
+                    </p>
+                  </>
+                ) : (
+                  <p className="text-xs text-slate-400 mt-2">
+                    Semester dates unavailable
+                  </p>
+                )}
+              </>
+
+            ) : (
+
+              <>
+                <p className="text-xs font-semibold text-blue-300">
+                  {error
+                    ? "SEMESTER UNAVAILABLE"
+                    : "NO ACTIVE SEMESTER"}
+                </p>
+
+                <p className="text-xs text-slate-400 mt-2">
+                  {error
+                    ? "Unable to load semester information."
+                    : "Create or activate a semester to track your progress."}
+                </p>
+
+                <Link
+                  to="/academics/semesters"
+                  onClick={
+                    mobile ? closeMobileSidebar : undefined
+                  }
+                  className="inline-block text-xs font-medium
+                    text-blue-300 hover:text-white mt-3"
+                >
+                  Manage semesters
+                </Link>
+              </>
+
+            )}
 
           </div>
         )}

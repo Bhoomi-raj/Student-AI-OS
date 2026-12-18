@@ -1,7 +1,9 @@
+
 import { BrowserRouter } from "react-router-dom";
 
 import { AuthProvider } from "./context/AuthContext";
 import { LayoutProvider } from "./context/LayoutContext";
+import { AcademicProvider } from "./context/AcademicContext";
 
 import {
   FocusTimerProvider,
@@ -22,11 +24,13 @@ function Application() {
 
   return (
     <LayoutProvider key={user.id}>
-      <FocusTimerProvider>
-        <AIProvider>
-          <AppRoutes />
-        </AIProvider>
-      </FocusTimerProvider>
+      <AcademicProvider>
+        <FocusTimerProvider>
+          <AIProvider>
+            <AppRoutes />
+          </AIProvider>
+        </FocusTimerProvider>
+      </AcademicProvider>
     </LayoutProvider>
   );
 }

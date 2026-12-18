@@ -55,6 +55,7 @@ const insightTypes = {
 };
 
 const priorityVariants = {
+  critical: "danger",
   high: "danger",
   medium: "warning",
   low: "success",
@@ -96,13 +97,17 @@ function InsightCard({ insight }) {
               {insight.title}
             </h3>
 
-            {insight.priority === "high" && (
-              <Badge
-                variant={priorityVariants[insight.priority]}
-              >
-                Important
-              </Badge>
-            )}
+            {["critical", "high"].includes(
+  insight.priority
+) && (
+  <Badge
+    variant={priorityVariants[insight.priority]}
+  >
+    {insight.priority === "critical"
+      ? "Critical"
+      : "Important"}
+  </Badge>
+)}
 
           </div>
 

@@ -12,9 +12,8 @@ import {
   settingsItem,
 } from "../../constants/navigation";
 
-import { student } from "../../data/mock/student";
-
 import useLayout from "../../hooks/useLayout";
+import useSemesterProgress from "../../hooks/useSemesterProgress";
 
 import SearchBar from "./SearchBar";
 import NotificationPanel from "./NotificationPanel";
@@ -28,6 +27,12 @@ function Navbar() {
     toggleSidebar,
     openMobileSidebar,
   } = useLayout();
+
+  const {
+    semesterNumber,
+    loading,
+    error,
+  } = useSemesterProgress();
 
   const pages = [
     ...navigationItems,
@@ -51,9 +56,6 @@ function Navbar() {
         flex items-center justify-between
         gap-3 px-3 sm:px-6"
     >
-
-      {/* Left Section */}
-
       <div className="flex items-center gap-3 min-w-0">
 
         <button
@@ -77,11 +79,9 @@ function Navbar() {
           className="hidden lg:flex p-2 rounded-lg
             hover:bg-background text-text-secondary"
         >
-
           {collapsed
             ? <PanelLeftOpen size={20} />
             : <PanelLeftClose size={20} />}
-
         </button>
 
         <div className="min-w-0">
@@ -94,14 +94,17 @@ function Navbar() {
           </h1>
 
           <p className="hidden sm:block text-xs text-text-secondary">
-            Semester {student.semester}
+            {loading
+              ? "Loading semester..."
+              : semesterNumber !== null
+                ? `Semester ${semesterNumber}`
+                : error
+                  ? "Semester unavailable"
+                  : "No active semester"}
           </p>
 
         </div>
-
       </div>
-
-      {/* Right Section */}
 
       <div className="flex items-center gap-2 sm:gap-4 shrink-0">
 
